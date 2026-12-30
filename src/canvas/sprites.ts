@@ -76,7 +76,7 @@ export function bakeRoundedSquare(
       boxSize * 0.5 + haloSpread,
     );
     grad.addColorStop(0, haloColor);
-    grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, cssSize, cssSize);
   }
@@ -127,7 +127,7 @@ export function bakeGlyphTier(
     if (haloColor) {
       const grad = ctx.createRadialGradient(half, half, 1, half, half, half);
       grad.addColorStop(0, haloColor);
-      grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, cssSize, cssSize);
     }

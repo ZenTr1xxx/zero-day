@@ -81,7 +81,7 @@ export function TerminalSim() {
   );
   const [cascadeStep, setCascadeStep] = useState<0 | 1 | 2 | 3>(0);
   const [timingNote, setTimingNote] = useState(
-    'Press Space, Enter, or click the bar when the needle enters the violet window.',
+    'Press Space, Enter, or click the bar when the needle enters the green window.',
   );
 
   // Outcome Fork discrete state
@@ -368,7 +368,7 @@ export function TerminalSim() {
     setTimingFlash('none');
     setCascadeStep(0);
     setTimingNote(
-      'Press Space, Enter, or click the bar when the needle enters the violet window.',
+      'Press Space, Enter, or click the bar when the needle enters the green window.',
     );
     setShowReport(false);
     setVisibleReportLines(0);
@@ -864,16 +864,16 @@ export function TerminalSim() {
       className="zd-console relative w-full max-w-[980px] overflow-hidden font-mono"
     >
       {/* Terminal Chrome Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A855F7]/18 bg-[#08060F]/60 px-4 py-3 text-xs sm:px-6">
-        <span translate="no" className="font-semibold text-[#ECEBF4]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22C55E]/18 bg-[#050B07]/60 px-4 py-3 text-xs sm:px-6">
+        <span translate="no" className="font-semibold text-[#EBF4EE]">
           zeroday@ops:~
         </span>
-        <div className="flex items-center gap-4 text-[#A29DB8]">
+        <div className="flex items-center gap-4 text-[#96AD9E]">
           <span translate="no">
             Operator:{' '}
-            <strong className="font-medium text-[#ECEBF4]">{operatorName}</strong>
+            <strong className="font-medium text-[#EBF4EE]">{operatorName}</strong>
           </span>
-          <span className="text-[#C084FC]">{STAGE_LABELS[stage]}</span>
+          <span className="text-[#4ADE80]">{STAGE_LABELS[stage]}</span>
         </div>
       </div>
 
@@ -882,20 +882,20 @@ export function TerminalSim() {
         {/* Compact telemetry log */}
         <div
           aria-live="polite"
-          className="space-y-1 border-b border-[#A855F7]/18 pb-4 text-xs leading-relaxed"
+          className="space-y-1 border-b border-[#22C55E]/18 pb-4 text-xs leading-relaxed"
         >
           {logs.map((entry) => (
             <div
               key={entry.id}
               className={
                 entry.tone === 'core'
-                  ? 'zd-text-glow text-[#F5ECFF]'
+                  ? 'zd-text-glow text-[#ECFFF2]'
                   : entry.tone === 'accent'
-                    ? 'text-[#C084FC]'
-                    : 'text-[#A29DB8]'
+                    ? 'text-[#4ADE80]'
+                    : 'text-[#96AD9E]'
               }
             >
-              <span aria-hidden="true" className="mr-2 text-[#A855F7]/75">
+              <span aria-hidden="true" className="mr-2 text-[#22C55E]/75">
                 &gt;
               </span>
               {entry.text}
@@ -909,13 +909,13 @@ export function TerminalSim() {
             <div className="space-y-1">
               <label
                 htmlFor="zd-operator-input"
-                className="block text-sm text-[#ECEBF4]"
+                className="block text-sm text-[#EBF4EE]"
               >
                 Enter operator name
               </label>
-              <p className="text-xs text-[#A29DB8]">
+              <p className="text-xs text-[#96AD9E]">
                 Leave blank and press Enter to continue as{' '}
-                <code translate="no" className="text-[#ECEBF4]">
+                <code translate="no" className="text-[#EBF4EE]">
                   guest
                 </code>
                 .
@@ -926,7 +926,7 @@ export function TerminalSim() {
               <div className="relative flex-1">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#A855F7]"
+                  className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#22C55E]"
                 >
                   &gt;
                 </span>
@@ -940,7 +940,7 @@ export function TerminalSim() {
                   value={operatorInput}
                   onChange={(e) => setOperatorInput(e.target.value)}
                   placeholder="guest"
-                  className="min-h-[44px] w-full border-b border-[#A855F7]/40 bg-[#08060F]/60 py-2 pr-3 pl-8 text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/55 transition-colors duration-150 focus:border-[#F5ECFF]"
+                  className="min-h-[44px] w-full border-b border-[#22C55E]/40 bg-[#050B07]/60 py-2 pr-3 pl-8 text-sm text-[#ECFFF2] placeholder:text-[#96AD9E]/55 transition-colors duration-150 focus:border-[#ECFFF2]"
                 />
               </div>
 
@@ -959,13 +959,13 @@ export function TerminalSim() {
         {stage === 'target' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-sm text-[#ECEBF4]">
+              <p className="text-sm text-[#EBF4EE]">
                 Select target{' '}
-                <span translate="no" className="text-[#C084FC]">
+                <span translate="no" className="text-[#4ADE80]">
                   [1-3]
                 </span>
               </p>
-              <span className="text-xs text-[#A29DB8]">Press 1, 2, or 3</span>
+              <span className="text-xs text-[#96AD9E]">Press 1, 2, or 3</span>
             </div>
 
             <div className="space-y-3" role="group" aria-label="Simulation targets">
@@ -976,25 +976,25 @@ export function TerminalSim() {
                   type="button"
                   data-interactive="true"
                   onClick={() => handleSelectTarget(target)}
-                  className="group flex min-h-14 w-full cursor-pointer flex-col justify-between gap-1 bg-[#08060F]/60 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#A855F7]/14 sm:flex-row sm:items-center"
+                  className="group flex min-h-14 w-full cursor-pointer flex-col justify-between gap-1 bg-[#050B07]/60 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#22C55E]/14 sm:flex-row sm:items-center"
                 >
                   <div className="flex items-baseline gap-3">
                     <span
                       translate="no"
-                      className="shrink-0 text-xs font-semibold text-[#C084FC] group-hover:text-[#F5ECFF]"
+                      className="shrink-0 text-xs font-semibold text-[#4ADE80] group-hover:text-[#ECFFF2]"
                     >
                       [{target.key}]
                     </span>
                     <div>
-                      <div className="font-semibold text-[#ECEBF4] group-hover:text-[#F5ECFF]">
+                      <div className="font-semibold text-[#EBF4EE] group-hover:text-[#ECFFF2]">
                         {target.name}
                       </div>
-                      <div className="text-xs text-[#A29DB8]">{target.subtitle}</div>
+                      <div className="text-xs text-[#96AD9E]">{target.subtitle}</div>
                     </div>
                   </div>
                   <span
                     translate="no"
-                    className="pl-8 text-xs tabular-nums text-[#C084FC]/85 sm:pl-0"
+                    className="pl-8 text-xs tabular-nums text-[#4ADE80]/85 sm:pl-0"
                   >
                     {target.cidr}
                   </span>
@@ -1007,10 +1007,10 @@ export function TerminalSim() {
         {/* STEP 3: Linux [Y/n] Confirmation */}
         {stage === 'confirm' && (
           <form onSubmit={handleConfirmSubmit} className="space-y-5">
-            <div className="bg-[#08060F]/60 px-4 py-3 text-xs text-[#A29DB8]">
+            <div className="bg-[#050B07]/60 px-4 py-3 text-xs text-[#96AD9E]">
               {selectedTarget.telemetryLines.map((line, idx) => (
                 <div key={idx} className="py-0.5">
-                  <span aria-hidden="true" className="mr-2 text-[#C084FC]">
+                  <span aria-hidden="true" className="mr-2 text-[#4ADE80]">
                     [recon]
                   </span>
                   {line}
@@ -1021,18 +1021,18 @@ export function TerminalSim() {
             <div className="space-y-1">
               <label
                 htmlFor="zd-confirm-input"
-                className="block text-sm text-[#ECEBF4]"
+                className="block text-sm text-[#EBF4EE]"
               >
                 Authorize simulation on{' '}
-                <strong className="zd-text-glow font-semibold text-[#F5ECFF]">
+                <strong className="zd-text-glow font-semibold text-[#ECFFF2]">
                   {selectedTarget.name}
                 </strong>
                 ?{' '}
-                <span translate="no" className="text-[#C084FC]">
+                <span translate="no" className="text-[#4ADE80]">
                   [Y/n]
                 </span>
               </label>
-              <p className="text-xs text-[#A29DB8]">
+              <p className="text-xs text-[#96AD9E]">
                 Press Enter to confirm, or type n to abort.
               </p>
             </div>
@@ -1041,7 +1041,7 @@ export function TerminalSim() {
               <div className="relative w-28">
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#A855F7]"
+                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#22C55E]"
                 >
                   &gt;
                 </span>
@@ -1056,7 +1056,7 @@ export function TerminalSim() {
                   value={confirmInput}
                   onChange={(e) => setConfirmInput(e.target.value)}
                   placeholder="Y"
-                  className="min-h-[44px] w-full border-b border-[#A855F7]/40 bg-[#08060F]/60 py-2 pr-3 pl-8 text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/55 transition-colors duration-150 focus:border-[#F5ECFF]"
+                  className="min-h-[44px] w-full border-b border-[#22C55E]/40 bg-[#050B07]/60 py-2 pr-3 pl-8 text-sm text-[#ECFFF2] placeholder:text-[#96AD9E]/55 transition-colors duration-150 focus:border-[#ECFFF2]"
                 />
               </div>
 
@@ -1086,17 +1086,17 @@ export function TerminalSim() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-3">
-                <span className="text-[#A29DB8]">Token lock:</span>
+                <span className="text-[#96AD9E]">Token lock:</span>
                 <ScrambleText
                   text={partialToken}
                   trigger={hits}
                   durationMs={420}
-                  className="zd-core-glow font-semibold tracking-wider text-[#F5ECFF]"
+                  className="zd-core-glow font-semibold tracking-wider text-[#ECFFF2]"
                 />
               </div>
               <div className="flex items-center gap-4 tabular-nums">
-                <span className="text-[#C084FC]">Hits: {hits}/2</span>
-                <span className="text-[#A29DB8]">
+                <span className="text-[#4ADE80]">Hits: {hits}/2</span>
+                <span className="text-[#96AD9E]">
                   Misses: {misses}/{MAX_MISSES}
                 </span>
               </div>
@@ -1109,7 +1109,7 @@ export function TerminalSim() {
               data-interactive="true"
               data-timing-btn="true"
               aria-busy={timingFlash === 'full'}
-              aria-label="Timing Lock bar. Press Space, Enter, or click when the vertical needle is inside the glowing violet target window."
+              aria-label="Timing Lock bar. Press Space, Enter, or click when the vertical needle is inside the glowing green target window."
               onClick={handleTimingStrike}
               className="flex min-h-[44px] w-full cursor-pointer items-center text-left"
             >
@@ -1121,7 +1121,7 @@ export function TerminalSim() {
                     : timingFlash === 'hit'
                       ? 'zd-crt-bar-hit'
                       : timingFlash === 'miss'
-                        ? 'border-[#A29DB8]/70'
+                        ? 'border-[#96AD9E]/70'
                         : ''
                 }`}
               >
@@ -1130,13 +1130,13 @@ export function TerminalSim() {
                     className="absolute inset-0 flex items-center justify-center"
                     style={{
                       background:
-                        'linear-gradient(90deg, #A855F7 0%, #C084FC 55%, #F5ECFF 100%)',
+                        'linear-gradient(90deg, #22C55E 0%, #4ADE80 55%, #ECFFF2 100%)',
                     }}
                   >
                     {cascadeStep !== 0 && (
                       <span
                         translate="no"
-                        className="relative z-10 text-[10px] font-bold tracking-[0.18em] text-[#08060F]"
+                        className="relative z-10 text-[10px] font-bold tracking-[0.18em] text-[#050B07]"
                       >
                         {CASCADE_BAR_LABELS[cascadeStep]}
                       </span>
@@ -1150,18 +1150,18 @@ export function TerminalSim() {
                       left: `${windowStartPct}%`,
                       width: `${windowWidthPct}%`,
                       background:
-                        'linear-gradient(90deg, rgba(168,85,247,0.72) 0%, rgba(192,132,252,0.92) 50%, rgba(168,85,247,0.72) 100%)',
+                        'linear-gradient(90deg, rgba(34,197,94,0.72) 0%, rgba(74,222,128,0.92) 50%, rgba(34,197,94,0.72) 100%)',
                       boxShadow:
-                        '0 0 calc(16px * var(--glow)) rgba(168, 85, 247, 0.85)',
+                        '0 0 calc(16px * var(--glow)) rgba(34, 197, 94, 0.85)',
                     }}
                   >
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 bottom-0 left-0 w-[2px] bg-[#F5ECFF]"
+                      className="absolute top-0 bottom-0 left-0 w-[2px] bg-[#ECFFF2]"
                     />
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 right-0 bottom-0 w-[2px] bg-[#F5ECFF]"
+                      className="absolute top-0 right-0 bottom-0 w-[2px] bg-[#ECFFF2]"
                     />
                   </div>
                 )}
@@ -1174,20 +1174,20 @@ export function TerminalSim() {
                 <div
                   ref={needleRef}
                   aria-hidden="true"
-                  className={`pointer-events-none absolute top-0 bottom-0 left-0 w-[4px] bg-[#F5ECFF] transition-opacity duration-150 ${
+                  className={`pointer-events-none absolute top-0 bottom-0 left-0 w-[4px] bg-[#ECFFF2] transition-opacity duration-150 ${
                     timingFlash === 'full' ? 'opacity-0' : 'opacity-100'
                   }`}
                   style={{
                     willChange: 'transform',
                     boxShadow:
-                      '0 0 calc(10px * var(--glow)) rgba(245, 236, 255, 0.95), 0 0 calc(18px * var(--glow)) rgba(168, 85, 247, 0.9)',
+                      '0 0 calc(10px * var(--glow)) rgba(236, 255, 242, 0.95), 0 0 calc(18px * var(--glow)) rgba(34, 197, 94, 0.9)',
                   }}
                 />
               </div>
             </button>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p aria-live="polite" className="text-xs text-[#A29DB8]">
+              <p aria-live="polite" className="text-xs text-[#96AD9E]">
                 {timingNote}
               </p>
 
@@ -1212,7 +1212,7 @@ export function TerminalSim() {
                   data-skip-btn="true"
                   disabled={timingFlash === 'full'}
                   onClick={() => completeTimingLock('auto-skip')}
-                  className={`zd-btn-ghost min-h-[44px] px-4 text-xs text-[#A29DB8] ${
+                  className={`zd-btn-ghost min-h-[44px] px-4 text-xs text-[#96AD9E] ${
                     timingFlash === 'full'
                       ? 'cursor-default opacity-50'
                       : 'cursor-pointer'
@@ -1229,23 +1229,23 @@ export function TerminalSim() {
         {stage === 'outcome' && (
           <div className="space-y-5">
             {/* Recessed summary strip (zero inner border box) */}
-            <div className="space-y-4 bg-[#08060F]/60 p-4 sm:p-5">
+            <div className="space-y-4 bg-[#050B07]/60 p-4 sm:p-5">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-2">
-                  <div className="text-xs text-[#A29DB8]">
+                  <div className="text-xs text-[#96AD9E]">
                     Target:{' '}
-                    <span className="text-[#ECEBF4]">{selectedTarget.name}</span>
+                    <span className="text-[#EBF4EE]">{selectedTarget.name}</span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                     <ScrambleText
                       text={isPatched ? 'HARDENED' : 'SIMULATED BREACH'}
                       trigger={statusFlipCount}
                       durationMs={520}
-                      className="zd-core-glow text-sm font-semibold tracking-wider text-[#F5ECFF]"
+                      className="zd-core-glow text-sm font-semibold tracking-wider text-[#ECFFF2]"
                     />
                     <span
                       translate="no"
-                      className="text-xs tabular-nums text-[#C084FC]"
+                      className="text-xs tabular-nums text-[#4ADE80]"
                     >
                       Token: {selectedTarget.tokenTarget}
                     </span>
@@ -1255,8 +1255,8 @@ export function TerminalSim() {
                 {/* Exposure risk meter */}
                 <div className="w-full sm:w-52">
                   <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
-                    <span className="text-[#A29DB8]">Exposure risk</span>
-                    <span className="font-semibold text-[#F5ECFF]">
+                    <span className="text-[#96AD9E]">Exposure risk</span>
+                    <span className="font-semibold text-[#ECFFF2]">
                       <span className="sr-only">{liveRisk}%</span>
                       <span ref={riskDisplayRef} aria-hidden="true" />
                     </span>
@@ -1267,7 +1267,7 @@ export function TerminalSim() {
                       style={{
                         transform: `scaleX(${liveRisk / 100})`,
                         background:
-                          'linear-gradient(90deg, #A855F7 0%, #C084FC 65%, #F5ECFF 100%)',
+                          'linear-gradient(90deg, #22C55E 0%, #4ADE80 65%, #ECFFF2 100%)',
                       }}
                     />
                     <div
@@ -1281,17 +1281,17 @@ export function TerminalSim() {
               {/* Visual Attack Chain Strip (hairline divider only, zero nested box borders) */}
               <div
                 aria-label="Simulated attack chain"
-                className="border-t border-[#A855F7]/18 pt-4"
+                className="border-t border-[#22C55E]/18 pt-4"
               >
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="tracking-wider text-[#A29DB8] uppercase">
+                  <span className="tracking-wider text-[#96AD9E] uppercase">
                     Attack chain
                   </span>
                   <span
                     className={
                       isPatched
-                        ? 'zd-core-glow font-medium text-[#F5ECFF]'
-                        : 'text-[#C084FC]'
+                        ? 'zd-core-glow font-medium text-[#ECFFF2]'
+                        : 'text-[#4ADE80]'
                     }
                   >
                     {isPatched
@@ -1317,18 +1317,18 @@ export function TerminalSim() {
                             aria-hidden="true"
                             className={`inline-flex items-center gap-1 select-none transition-colors duration-200 motion-reduce:transition-none ${
                               isSealed
-                                ? 'text-[#A29DB8]/40'
+                                ? 'text-[#96AD9E]/40'
                                 : isSealingNow
-                                  ? 'text-[#F5ECFF]'
+                                  ? 'text-[#ECFFF2]'
                                   : isRevealed
-                                    ? 'text-[#A855F7]'
-                                    : 'text-[#A29DB8]/20'
+                                    ? 'text-[#22C55E]'
+                                    : 'text-[#96AD9E]/20'
                             }`}
                           >
                             <span className="inline-block h-[1px] w-3 bg-current sm:w-4" />
                             <span
                               className={`text-[10px] leading-none ${
-                                isSealed ? 'text-[#F5ECFF]/70' : ''
+                                isSealed ? 'text-[#ECFFF2]/70' : ''
                               }`}
                             >
                               {isSealed ? '×' : '>'}
@@ -1341,26 +1341,26 @@ export function TerminalSim() {
                           translate="no"
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 tracking-wide transition-[opacity,background-color,color,box-shadow] duration-200 motion-reduce:transition-none ${
                             !isRevealed
-                              ? 'bg-transparent text-[#A29DB8]/30 opacity-30'
+                              ? 'bg-transparent text-[#96AD9E]/30 opacity-30'
                               : isSealed
-                                ? 'bg-[#F5ECFF]/7 text-[#A29DB8]'
+                                ? 'bg-[#ECFFF2]/7 text-[#96AD9E]'
                                 : isSealingNow
-                                  ? 'bg-[#A855F7]/30 text-[#F5ECFF]'
+                                  ? 'bg-[#22C55E]/30 text-[#ECFFF2]'
                                   : isOriginCutOff
-                                    ? 'bg-[#08060F]/45 text-[#A29DB8]/50'
-                                    : 'bg-[#A855F7]/16 text-[#F5ECFF]'
+                                    ? 'bg-[#050B07]/45 text-[#96AD9E]/50'
+                                    : 'bg-[#22C55E]/16 text-[#ECFFF2]'
                           }`}
                           style={
                             isRevealed && !isSealed && !isOriginCutOff
                               ? {
                                   boxShadow: isSealingNow
-                                    ? '0 0 calc(16px * var(--glow)) rgba(245, 236, 255, calc(0.42 * var(--glow))), inset 0 -1px 0 rgba(245, 236, 255, 0.92)'
-                                    : '0 0 calc(12px * var(--glow)) rgba(168, 85, 247, calc(0.32 * var(--glow))), inset 0 -1px 0 rgba(192, 132, 252, 0.72)',
+                                    ? '0 0 calc(16px * var(--glow)) rgba(236, 255, 242, calc(0.42 * var(--glow))), inset 0 -1px 0 rgba(236, 255, 242, 0.92)'
+                                    : '0 0 calc(12px * var(--glow)) rgba(34, 197, 94, calc(0.32 * var(--glow))), inset 0 -1px 0 rgba(74, 222, 128, 0.72)',
                                 }
                               : isSealed
                                 ? {
                                     boxShadow:
-                                      'inset 0 -1px 0 rgba(245, 236, 255, 0.35)',
+                                      'inset 0 -1px 0 rgba(236, 255, 242, 0.35)',
                                   }
                                 : undefined
                           }
@@ -1368,7 +1368,7 @@ export function TerminalSim() {
                           {isSealed ? (
                             <span
                               aria-hidden="true"
-                              className="zd-core-glow text-[10px] leading-none text-[#F5ECFF]"
+                              className="zd-core-glow text-[10px] leading-none text-[#ECFFF2]"
                             >
                               ✓
                             </span>
@@ -1377,19 +1377,19 @@ export function TerminalSim() {
                               aria-hidden="true"
                               className={`h-1.5 w-1.5 shrink-0 transition-colors duration-200 motion-reduce:transition-none ${
                                 !isRevealed
-                                  ? 'bg-[#A29DB8]/30'
+                                  ? 'bg-[#96AD9E]/30'
                                   : isSealingNow
-                                    ? 'bg-[#F5ECFF]'
+                                    ? 'bg-[#ECFFF2]'
                                     : isOriginCutOff
-                                      ? 'bg-[#A29DB8]/35'
-                                      : 'bg-[#C084FC]'
+                                      ? 'bg-[#96AD9E]/35'
+                                      : 'bg-[#4ADE80]'
                               }`}
                               style={
                                 isRevealed && !isOriginCutOff
                                   ? {
                                       boxShadow: isSealingNow
-                                        ? '0 0 calc(10px * var(--glow)) rgba(245, 236, 255, calc(0.95 * var(--glow)))'
-                                        : '0 0 calc(8px * var(--glow)) rgba(192, 132, 252, calc(0.9 * var(--glow)))',
+                                        ? '0 0 calc(10px * var(--glow)) rgba(236, 255, 242, calc(0.95 * var(--glow)))'
+                                        : '0 0 calc(8px * var(--glow)) rgba(74, 222, 128, calc(0.9 * var(--glow)))',
                                     }
                                   : undefined
                               }
@@ -1427,7 +1427,7 @@ export function TerminalSim() {
                 onClick={handleApplyPatch}
                 className={`zd-btn-ghost min-h-[44px] px-4 text-xs font-medium ${
                   isPatching
-                    ? 'cursor-default text-[#C084FC] opacity-85'
+                    ? 'cursor-default text-[#4ADE80] opacity-85'
                     : isPatched
                       ? 'cursor-default opacity-55'
                       : 'cursor-pointer'
@@ -1452,18 +1452,18 @@ export function TerminalSim() {
 
             {/* Inline Sanitized Technical Brief (hairline divider, no outer border box) */}
             {showReport && (
-              <div className="space-y-5 border-t border-[#A855F7]/20 pt-5 text-xs leading-relaxed">
+              <div className="space-y-5 border-t border-[#22C55E]/20 pt-5 text-xs leading-relaxed">
                 {visibleReportLines >= 1 && (
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <div>
-                      <div className="font-semibold text-[#F5ECFF]">
+                      <div className="font-semibold text-[#ECFFF2]">
                         Sanitized brief: {selectedTarget.name}
                       </div>
-                      <div className="text-[#A29DB8]">
+                      <div className="text-[#96AD9E]">
                         Authorized by: {operatorName}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-5 tabular-nums text-[#C084FC]">
+                    <div className="flex flex-wrap gap-5 tabular-nums text-[#4ADE80]">
                       <span>
                         Time to objective: {selectedTarget.timeToObjective}
                       </span>
@@ -1475,14 +1475,14 @@ export function TerminalSim() {
                 {visibleReportLines >= 2 && (
                   <div className="grid gap-5 sm:grid-cols-2">
                     <div>
-                      <div className="mb-1 text-[#C084FC]">Entry vector</div>
-                      <p className="font-sans text-sm text-[#ECEBF4]">
+                      <div className="mb-1 text-[#4ADE80]">Entry vector</div>
+                      <p className="font-sans text-sm text-[#EBF4EE]">
                         {selectedTarget.entryVector}
                       </p>
                     </div>
                     <div>
-                      <div className="mb-1 text-[#C084FC]">Blast radius</div>
-                      <p className="font-sans text-sm text-[#ECEBF4]">
+                      <div className="mb-1 text-[#4ADE80]">Blast radius</div>
+                      <p className="font-sans text-sm text-[#EBF4EE]">
                         {selectedTarget.blastRadius}
                       </p>
                     </div>
@@ -1492,7 +1492,7 @@ export function TerminalSim() {
                 {visibleReportLines >= 3 && (
                   <div>
                     <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[#C084FC]">
+                      <div className="text-[#4ADE80]">
                         Remediation controls{' '}
                         {isPatched
                           ? '(applied and verified)'
@@ -1506,24 +1506,24 @@ export function TerminalSim() {
                     {patchPhase !== 'idle' && (
                       <div
                         aria-live="polite"
-                        className="mb-3 flex flex-wrap items-center justify-between gap-3 bg-[#08060F]/65 px-3 py-2 text-xs"
+                        className="mb-3 flex flex-wrap items-center justify-between gap-3 bg-[#050B07]/65 px-3 py-2 text-xs"
                       >
                         <div className="flex items-center gap-2.5">
                           <span
                             aria-hidden="true"
                             className={`h-1.5 w-1.5 shrink-0 ${
-                              isPatched ? 'bg-[#F5ECFF]' : 'bg-[#C084FC]'
+                              isPatched ? 'bg-[#ECFFF2]' : 'bg-[#4ADE80]'
                             }`}
                             style={{
                               boxShadow:
-                                '0 0 calc(8px * var(--glow)) rgba(245, 236, 255, calc(0.85 * var(--glow)))',
+                                '0 0 calc(8px * var(--glow)) rgba(236, 255, 242, calc(0.85 * var(--glow)))',
                             }}
                           />
                           <span
                             className={
                               isPatched
-                                ? 'zd-core-glow font-medium text-[#F5ECFF]'
-                                : 'text-[#ECEBF4]'
+                                ? 'zd-core-glow font-medium text-[#ECFFF2]'
+                                : 'text-[#EBF4EE]'
                             }
                           >
                             {isPatched
@@ -1548,23 +1548,23 @@ export function TerminalSim() {
                                   key={segIdx}
                                   className={`relative block h-2.5 w-7 overflow-hidden transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none ${
                                     segSealed
-                                      ? 'bg-[#F5ECFF]'
+                                      ? 'bg-[#ECFFF2]'
                                       : segActive
-                                        ? 'bg-[#A855F7]'
-                                        : 'bg-[#A855F7]/18'
+                                        ? 'bg-[#22C55E]'
+                                        : 'bg-[#22C55E]/18'
                                   }`}
                                   style={
                                     segSealed
                                       ? {
                                           background:
-                                            'linear-gradient(90deg, #A855F7 0%, #C084FC 45%, #F5ECFF 100%)',
+                                            'linear-gradient(90deg, #22C55E 0%, #4ADE80 45%, #ECFFF2 100%)',
                                           boxShadow:
-                                            '0 0 calc(10px * var(--glow)) rgba(192, 132, 252, calc(0.75 * var(--glow)))',
+                                            '0 0 calc(10px * var(--glow)) rgba(74, 222, 128, calc(0.75 * var(--glow)))',
                                         }
                                       : segActive
                                         ? {
                                             boxShadow:
-                                              '0 0 calc(10px * var(--glow)) rgba(168, 85, 247, calc(0.85 * var(--glow)))',
+                                              '0 0 calc(10px * var(--glow)) rgba(34, 197, 94, calc(0.85 * var(--glow)))',
                                           }
                                         : undefined
                                   }
@@ -1578,8 +1578,8 @@ export function TerminalSim() {
                             translate="no"
                             className={
                               isPatched
-                                ? 'zd-core-glow font-semibold text-[#F5ECFF]'
-                                : 'font-semibold text-[#C084FC]'
+                                ? 'zd-core-glow font-semibold text-[#ECFFF2]'
+                                : 'font-semibold text-[#4ADE80]'
                             }
                           >
                             [ {patchStepDisplay}/3 ]
@@ -1588,7 +1588,7 @@ export function TerminalSim() {
                       </div>
                     )}
 
-                    <ol className="space-y-2 font-sans text-sm text-[#ECEBF4]">
+                    <ol className="space-y-2 font-sans text-sm text-[#EBF4EE]">
                       {selectedTarget.fixes.map((fix, idx) => {
                         if (visibleReportLines < idx + 3) return null;
                         const isFixSealed = idx < sealedControls;
@@ -1600,9 +1600,9 @@ export function TerminalSim() {
                             key={idx}
                             className={`-mx-2.5 flex items-start gap-3 px-2.5 py-1.5 transition-colors duration-200 motion-reduce:transition-none ${
                               isFixActive
-                                ? 'bg-[#A855F7]/16'
+                                ? 'bg-[#22C55E]/16'
                                 : isFixSealed
-                                  ? 'bg-[#F5ECFF]/5'
+                                  ? 'bg-[#ECFFF2]/5'
                                   : 'bg-transparent'
                             }`}
                           >
@@ -1610,10 +1610,10 @@ export function TerminalSim() {
                               translate="no"
                               className={`mt-0.5 shrink-0 font-mono text-xs tabular-nums ${
                                 isFixSealed
-                                  ? 'zd-core-glow text-[#F5ECFF]'
+                                  ? 'zd-core-glow text-[#ECFFF2]'
                                   : isFixActive
-                                    ? 'zd-text-glow text-[#F5ECFF]'
-                                    : 'text-[#C084FC]'
+                                    ? 'zd-text-glow text-[#ECFFF2]'
+                                    : 'text-[#4ADE80]'
                               }`}
                             >
                               {isFixSealed
@@ -1628,8 +1628,8 @@ export function TerminalSim() {
                                 <span
                                   className={
                                     isFixSealed
-                                      ? 'text-[#ECEBF4]/85'
-                                      : 'text-[#ECEBF4]'
+                                      ? 'text-[#EBF4EE]/85'
+                                      : 'text-[#EBF4EE]'
                                   }
                                 >
                                   {fix}
@@ -1637,7 +1637,7 @@ export function TerminalSim() {
                                 {isFixActive && (
                                   <span
                                     translate="no"
-                                    className="zd-text-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#C084FC]"
+                                    className="zd-text-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#4ADE80]"
                                   >
                                     APPLYING
                                   </span>
@@ -1645,7 +1645,7 @@ export function TerminalSim() {
                                 {isFixSealed && (
                                   <span
                                     translate="no"
-                                    className="zd-core-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#F5ECFF]"
+                                    className="zd-core-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#ECFFF2]"
                                   >
                                     [ SEALED ]
                                   </span>
@@ -1653,10 +1653,10 @@ export function TerminalSim() {
                               </div>
 
                               {isFixSealed && (
-                                <div className="font-mono text-[11px] text-[#C084FC]">
+                                <div className="font-mono text-[11px] text-[#4ADE80]">
                                   <span
                                     aria-hidden="true"
-                                    className="mr-1.5 text-[#A855F7]"
+                                    className="mr-1.5 text-[#22C55E]"
                                   >
                                     &gt;
                                   </span>

@@ -314,7 +314,7 @@ export function TacticalReticle() {
       <div
         ref={rotRef}
         data-locked="false"
-        className="group relative h-0 w-0 text-[#C084FC] transition-colors duration-150 data-[locked=true]:text-[#F5ECFF]"
+        className="group relative h-0 w-0 text-[#4ADE80] transition-colors duration-150 data-[locked=true]:text-[#ECFFF2]"
         style={{ willChange: 'transform' }}
       >
         {/* Top-left viewfinder corner bracket */}
@@ -333,7 +333,7 @@ export function TacticalReticle() {
           >
             <path
               d="M0 6V0H6"
-              stroke="rgba(168, 85, 247, 0.24)"
+              stroke="rgba(34, 197, 94, 0.24)"
               strokeWidth="7"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -341,7 +341,7 @@ export function TacticalReticle() {
             />
             <path
               d="M0 6V0H6"
-              stroke="rgba(168, 85, 247, 0.45)"
+              stroke="rgba(34, 197, 94, 0.45)"
               strokeWidth="3.6"
               strokeLinecap="square"
               strokeLinejoin="miter"
@@ -373,7 +373,7 @@ export function TacticalReticle() {
           >
             <path
               d="M-6 0H0V6"
-              stroke="rgba(168, 85, 247, 0.24)"
+              stroke="rgba(34, 197, 94, 0.24)"
               strokeWidth="7"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -381,7 +381,7 @@ export function TacticalReticle() {
             />
             <path
               d="M-6 0H0V6"
-              stroke="rgba(168, 85, 247, 0.45)"
+              stroke="rgba(34, 197, 94, 0.45)"
               strokeWidth="3.6"
               strokeLinecap="square"
               strokeLinejoin="miter"
@@ -413,7 +413,7 @@ export function TacticalReticle() {
           >
             <path
               d="M0 -6V0H-6"
-              stroke="rgba(168, 85, 247, 0.24)"
+              stroke="rgba(34, 197, 94, 0.24)"
               strokeWidth="7"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -421,7 +421,7 @@ export function TacticalReticle() {
             />
             <path
               d="M0 -6V0H-6"
-              stroke="rgba(168, 85, 247, 0.45)"
+              stroke="rgba(34, 197, 94, 0.45)"
               strokeWidth="3.6"
               strokeLinecap="square"
               strokeLinejoin="miter"
@@ -453,7 +453,7 @@ export function TacticalReticle() {
           >
             <path
               d="M6 0H0V-6"
-              stroke="rgba(168, 85, 247, 0.24)"
+              stroke="rgba(34, 197, 94, 0.24)"
               strokeWidth="7"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -461,7 +461,7 @@ export function TacticalReticle() {
             />
             <path
               d="M6 0H0V-6"
-              stroke="rgba(168, 85, 247, 0.45)"
+              stroke="rgba(34, 197, 94, 0.45)"
               strokeWidth="3.6"
               strokeLinecap="square"
               strokeLinejoin="miter"
@@ -488,14 +488,14 @@ export function TacticalReticle() {
         >
           <path
             d="M-3 0H3M0 -3V3"
-            stroke="rgba(168, 85, 247, 0.26)"
+            stroke="rgba(34, 197, 94, 0.26)"
             strokeWidth="5.8"
             strokeLinecap="round"
             className="opacity-75 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
           />
           <path
             d="M-3 0H3M0 -3V3"
-            stroke="rgba(168, 85, 247, 0.48)"
+            stroke="rgba(34, 197, 94, 0.48)"
             strokeWidth="3.2"
             strokeLinecap="square"
             className="opacity-85 transition-opacity duration-150 group-data-[locked=true]:opacity-100"

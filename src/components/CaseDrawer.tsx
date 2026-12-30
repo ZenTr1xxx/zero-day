@@ -60,7 +60,7 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#08060F]/86"
+      className="fixed inset-0 z-50 flex justify-end bg-[#050B07]/86"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -70,24 +70,24 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="zd-case-drawer-title"
-        className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain border-l border-[#A855F7]/35 bg-[#0E0A1C] p-6 sm:p-8"
+        className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain border-l border-[#22C55E]/35 bg-[#09140D] p-6 sm:p-8"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#A855F7]/20 pb-5">
+        <div className="flex items-start justify-between gap-4 border-b border-[#22C55E]/20 pb-5">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-              <span translate="no" className="text-[#C084FC]">
+              <span translate="no" className="text-[#4ADE80]">
                 {caseFile.code}
               </span>
-              <span className="text-[#A29DB8]">{caseFile.sector}</span>
+              <span className="text-[#96AD9E]">{caseFile.sector}</span>
             </div>
             <h3
               id="zd-case-drawer-title"
-              className="text-balance text-2xl font-semibold tracking-tight text-[#ECEBF4]"
+              className="text-balance text-2xl font-semibold tracking-tight text-[#EBF4EE]"
             >
               {caseFile.title}
             </h3>
-            <p className="text-sm text-[#A29DB8]">{caseFile.client}</p>
+            <p className="text-sm text-[#96AD9E]">{caseFile.client}</p>
           </div>
 
           <button
@@ -103,52 +103,52 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
         </div>
 
         {/* Recessed Metric Band (zero nested borders) */}
-        <div className="my-6 grid grid-cols-3 gap-4 bg-[#08060F]/65 p-4 font-mono text-xs">
+        <div className="my-6 grid grid-cols-3 gap-4 bg-[#050B07]/65 p-4 font-mono text-xs">
           <div className="flex flex-col justify-between">
-            <div className="text-[#A29DB8]">Status</div>
+            <div className="text-[#96AD9E]">Status</div>
             <ScrambleText
               text={caseFile.status}
               trigger={caseFile.id}
               durationMs={460}
-              className="zd-core-glow mt-2 inline-block font-semibold text-[#F5ECFF]"
+              className="zd-core-glow mt-2 inline-block font-semibold text-[#ECFFF2]"
             />
           </div>
           <div className="flex flex-col justify-between">
-            <div className="text-[#A29DB8]">Time to objective</div>
+            <div className="text-[#96AD9E]">Time to objective</div>
             <ScrambleText
               text={caseFile.timeToObjective}
               trigger={caseFile.id}
               durationMs={460}
-              className="mt-2 inline-block font-semibold tabular-nums text-[#ECEBF4]"
+              className="mt-2 inline-block font-semibold tabular-nums text-[#EBF4EE]"
             />
           </div>
           <div className="flex flex-col justify-between">
-            <div className="text-[#A29DB8]">Severity</div>
-            <div className="mt-2 font-semibold text-[#C084FC]">
+            <div className="text-[#96AD9E]">Severity</div>
+            <div className="mt-2 font-semibold text-[#4ADE80]">
               {caseFile.severity}
             </div>
           </div>
         </div>
 
         {/* Body */}
-        <div className="space-y-6 text-sm leading-relaxed text-[#ECEBF4]">
+        <div className="space-y-6 text-sm leading-relaxed text-[#EBF4EE]">
           <div>
-            <h4 className="mb-2 text-sm font-semibold text-[#ECEBF4]">
+            <h4 className="mb-2 text-sm font-semibold text-[#EBF4EE]">
               Engagement summary
             </h4>
-            <p className="max-w-[65ch] text-[#ECEBF4]/90">{caseFile.summary}</p>
+            <p className="max-w-[65ch] text-[#EBF4EE]/90">{caseFile.summary}</p>
           </div>
 
           <div>
-            <h4 className="mb-3 text-sm font-semibold text-[#ECEBF4]">
+            <h4 className="mb-3 text-sm font-semibold text-[#EBF4EE]">
               Simulated attack chain
             </h4>
             <ol className="space-y-3">
               {caseFile.attackChain.map((step, i) => (
-                <li key={i} className="flex gap-3 text-[#ECEBF4]/90">
+                <li key={i} className="flex gap-3 text-[#EBF4EE]/90">
                   <span
                     translate="no"
-                    className="mt-0.5 shrink-0 font-mono text-xs tabular-nums text-[#C084FC]"
+                    className="mt-0.5 shrink-0 font-mono text-xs tabular-nums text-[#4ADE80]"
                   >
                     {i + 1}.
                   </span>
@@ -158,23 +158,23 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
             </ol>
           </div>
 
-          <div className="bg-[#08060F]/65 p-4">
-            <h4 className="mb-2 text-sm font-semibold text-[#ECEBF4]">
+          <div className="bg-[#050B07]/65 p-4">
+            <h4 className="mb-2 text-sm font-semibold text-[#EBF4EE]">
               Business impact
             </h4>
-            <p className="text-[#ECEBF4]/90">{caseFile.impact}</p>
+            <p className="text-[#EBF4EE]/90">{caseFile.impact}</p>
           </div>
 
           <div>
-            <h4 className="mb-3 text-sm font-semibold text-[#ECEBF4]">
+            <h4 className="mb-3 text-sm font-semibold text-[#EBF4EE]">
               Verified remediation
             </h4>
             <ul className="space-y-2">
               {caseFile.remediationChecklist.map((item, i) => (
-                <li key={i} className="flex items-start gap-3 text-[#ECEBF4]/90">
+                <li key={i} className="flex items-start gap-3 text-[#EBF4EE]/90">
                   <span
                     aria-hidden="true"
-                    className="mt-0.5 font-mono text-xs text-[#F5ECFF]"
+                    className="mt-0.5 font-mono text-xs text-[#ECFFF2]"
                   >
                     ✓
                   </span>
@@ -185,8 +185,8 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
           </div>
         </div>
 
-        <div className="mt-8 flex items-center justify-between gap-4 border-t border-[#A855F7]/20 pt-5">
-          <span className="font-mono text-xs text-[#A29DB8]">
+        <div className="mt-8 flex items-center justify-between gap-4 border-t border-[#22C55E]/20 pt-5">
+          <span className="font-mono text-xs text-[#96AD9E]">
             Sanitized portfolio dossier
           </span>
           <button

@@ -76,7 +76,7 @@ const TOP_FADE_PX = 56;
 /**
  * Footer — Lidar Sweep Skyline (#4).
  * Full-bleed dot-matrix skyline of banking towers and datacenter blocks with an angled
- * lidar sweep. STRICT beam sync: white-violet circular ping markers are invisible before
+ * lidar sweep. STRICT beam sync: white-green circular ping markers are invisible before
  * the angled beam touches them (dx > 0) and ignite only at/after contact (dx <= 0).
  */
 export function LidarSkyline() {
@@ -105,7 +105,7 @@ export function LidarSkyline() {
       dotFar = bakeRoundedSquare(
         4,
         1.1,
-        'rgba(94, 78, 138, 0.34)',
+        'rgba(42, 92, 64, 0.34)',
         undefined,
         0,
         scale,
@@ -113,7 +113,7 @@ export function LidarSkyline() {
       dotMid = bakeRoundedSquare(
         4.5,
         1.2,
-        'rgba(132, 108, 188, 0.54)',
+        'rgba(62, 138, 92, 0.54)',
         undefined,
         0,
         scale,
@@ -121,34 +121,34 @@ export function LidarSkyline() {
       dotNear = bakeRoundedSquare(
         5,
         1.4,
-        'rgba(168, 85, 247, 0.7)',
+        'rgba(34, 197, 94, 0.7)',
         undefined,
         0,
         scale,
       );
-      // Calmer scanned dot brightness so crisp circular #F5ECFF ping nodes pop at contact
+      // Calmer scanned dot brightness so crisp circular #ECFFF2 ping nodes pop at contact
       dotScanned = bakeRoundedSquare(
         5.2,
         1.4,
-        'rgba(206, 174, 248, 0.86)',
-        'rgba(168, 85, 247, 0.44)',
+        'rgba(166, 240, 190, 0.86)',
+        'rgba(34, 197, 94, 0.44)',
         5.5,
         scale,
       );
       pingCoreSprite = bakeGlowDot(
         3.1,
         13,
-        'rgba(245, 236, 255, 1)',
-        'rgba(192, 132, 252, 0.82)',
-        'rgba(168, 85, 247, 0)',
+        'rgba(236, 255, 242, 1)',
+        'rgba(74, 222, 128, 0.82)',
+        'rgba(34, 197, 94, 0)',
         scale,
       );
       packetSprite = bakeGlowDot(
         1.6,
         6,
-        'rgba(245, 236, 255, 0.92)',
-        'rgba(168, 85, 247, 0.52)',
-        'rgba(168, 85, 247, 0)',
+        'rgba(236, 255, 242, 0.92)',
+        'rgba(34, 197, 94, 0.52)',
+        'rgba(34, 197, 94, 0)',
         scale,
       );
     };
@@ -242,10 +242,10 @@ export function LidarSkyline() {
         localMidX,
         midY,
       );
-      bGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
-      bGrad.addColorStop(0.68, 'rgba(168, 85, 247, 0.11)');
-      bGrad.addColorStop(0.95, 'rgba(192, 132, 252, 0.25)');
-      bGrad.addColorStop(1, 'rgba(245, 236, 255, 0.38)');
+      bGrad.addColorStop(0, 'rgba(34, 197, 94, 0)');
+      bGrad.addColorStop(0.68, 'rgba(34, 197, 94, 0.11)');
+      bGrad.addColorStop(0.95, 'rgba(74, 222, 128, 0.25)');
+      bGrad.addColorStop(1, 'rgba(236, 255, 242, 0.38)');
       beamGrad = bGrad;
 
       // Cached 56px top vertical fade mask
@@ -262,8 +262,8 @@ export function LidarSkyline() {
         length: number,
       ): SkyPacket => {
         const g = ctx.createLinearGradient(-length, 0, 0, 0);
-        g.addColorStop(0, 'rgba(168, 85, 247, 0)');
-        g.addColorStop(1, 'rgba(192, 132, 252, 0.52)');
+        g.addColorStop(0, 'rgba(34, 197, 94, 0)');
+        g.addColorStop(1, 'rgba(74, 222, 128, 0.52)');
         return { x: w * xFrac, y: h * yFrac, speed, length, grad: g };
       };
 
@@ -399,7 +399,7 @@ export function LidarSkyline() {
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(245, 236, 255, 0.68)';
+        ctx.strokeStyle = 'rgba(236, 255, 242, 0.68)';
         ctx.lineWidth = 1.35;
         ctx.beginPath();
         ctx.moveTo(localTopX, 0);
@@ -419,7 +419,7 @@ export function LidarSkyline() {
       }
 
       // Subtle horizon baseline
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.22)';
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.22)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, height - 6);
@@ -481,7 +481,7 @@ export function LidarSkyline() {
             const alpha = Math.pow(1 - t, 1.45);
 
             const ringRadius = 4 + easeOut * 25;
-            ctx.strokeStyle = `rgba(168, 85, 247, ${(alpha * 0.88).toFixed(3)})`;
+            ctx.strokeStyle = `rgba(34, 197, 94, ${(alpha * 0.88).toFixed(3)})`;
             ctx.lineWidth = 1.6;
             ctx.beginPath();
             ctx.arc(node.nx, node.ny, ringRadius, 0, Math.PI * 2);
@@ -490,7 +490,7 @@ export function LidarSkyline() {
             if (t < 0.55) {
               const innerT = t / 0.55;
               const innerAlpha = (1 - innerT) * 0.75;
-              ctx.strokeStyle = `rgba(245, 236, 255, ${innerAlpha.toFixed(3)})`;
+              ctx.strokeStyle = `rgba(236, 255, 242, ${innerAlpha.toFixed(3)})`;
               ctx.lineWidth = 1.1;
               ctx.beginPath();
               ctx.arc(node.nx, node.ny, 3 + innerT * 13, 0, Math.PI * 2);

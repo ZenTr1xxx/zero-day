@@ -90,18 +90,18 @@ export function ScopeForm() {
   return (
     <div className="w-full max-w-[760px]" aria-live="polite">
       {receipt ? (
-        <div className="space-y-6 bg-[#08060F]/65 p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#A855F7]/20 pb-4">
+        <div className="space-y-6 bg-[#050B07]/65 p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#22C55E]/20 pb-4">
             <h3
               ref={receiptHeadingRef}
               tabIndex={-1}
-              className="zd-core-glow text-sm font-semibold text-[#F5ECFF]"
+              className="zd-core-glow text-sm font-semibold text-[#ECFFF2]"
             >
               Scope receipt logged locally
             </h3>
             <span
               translate="no"
-              className="font-mono text-xs tabular-nums text-[#C084FC]"
+              className="font-mono text-xs tabular-nums text-[#4ADE80]"
             >
               {receipt.refId}
             </span>
@@ -109,26 +109,26 @@ export function ScopeForm() {
 
           <dl className="grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-xs text-[#A29DB8]">Name</dt>
-              <dd className="mt-1 text-[#ECEBF4]">{receipt.name}</dd>
+              <dt className="text-xs text-[#96AD9E]">Name</dt>
+              <dd className="mt-1 text-[#EBF4EE]">{receipt.name}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[#A29DB8]">Organization</dt>
-              <dd className="mt-1 text-[#ECEBF4]">{receipt.company}</dd>
+              <dt className="text-xs text-[#96AD9E]">Organization</dt>
+              <dd className="mt-1 text-[#EBF4EE]">{receipt.company}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[#A29DB8]">Target surface</dt>
-              <dd className="mt-1 text-[#ECEBF4]">{receipt.surface}</dd>
+              <dt className="text-xs text-[#96AD9E]">Target surface</dt>
+              <dd className="mt-1 text-[#EBF4EE]">{receipt.surface}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[#A29DB8]">Timestamp</dt>
-              <dd className="mt-1 font-mono tabular-nums text-[#ECEBF4]">
+              <dt className="text-xs text-[#96AD9E]">Timestamp</dt>
+              <dd className="mt-1 font-mono tabular-nums text-[#EBF4EE]">
                 {receipt.timestamp}
               </dd>
             </div>
           </dl>
 
-          <p className="text-sm text-[#A29DB8]">
+          <p className="text-sm text-[#96AD9E]">
             Local preview only. No data left your browser.
           </p>
 
@@ -152,7 +152,7 @@ export function ScopeForm() {
             <div className="space-y-2">
               <label
                 htmlFor="scope-name"
-                className="block text-sm font-medium text-[#ECEBF4]"
+                className="block text-sm font-medium text-[#EBF4EE]"
               >
                 Name
               </label>
@@ -171,13 +171,13 @@ export function ScopeForm() {
                 placeholder="Elena Vance"
                 aria-invalid={Boolean(errors.name)}
                 aria-describedby={errors.name ? 'scope-name-err' : undefined}
-                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
+                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#EBF4EE] placeholder:text-[#96AD9E]/50"
               />
               {errors.name && (
                 <p
                   id="scope-name-err"
                   role="alert"
-                  className="text-xs text-[#F5ECFF]"
+                  className="text-xs text-[#ECFFF2]"
                 >
                   {errors.name}
                 </p>
@@ -187,7 +187,7 @@ export function ScopeForm() {
             <div className="space-y-2">
               <label
                 htmlFor="scope-company"
-                className="block text-sm font-medium text-[#ECEBF4]"
+                className="block text-sm font-medium text-[#EBF4EE]"
               >
                 Organization
               </label>
@@ -207,13 +207,13 @@ export function ScopeForm() {
                 placeholder="Northstar Clearing Group"
                 aria-invalid={Boolean(errors.company)}
                 aria-describedby={errors.company ? 'scope-company-err' : undefined}
-                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
+                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#EBF4EE] placeholder:text-[#96AD9E]/50"
               />
               {errors.company && (
                 <p
                   id="scope-company-err"
                   role="alert"
-                  className="text-xs text-[#F5ECFF]"
+                  className="text-xs text-[#ECFFF2]"
                 >
                   {errors.company}
                 </p>
@@ -224,7 +224,7 @@ export function ScopeForm() {
           <div className="space-y-2">
             <label
               htmlFor="scope-surface"
-              className="block text-sm font-medium text-[#ECEBF4]"
+              className="block text-sm font-medium text-[#EBF4EE]"
             >
               Target surface
             </label>
@@ -233,13 +233,13 @@ export function ScopeForm() {
               name="surface"
               value={surface}
               onChange={(e) => setSurface(e.target.value)}
-              className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4]"
+              className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#EBF4EE]"
             >
               {TARGET_SURFACES.map((item) => (
                 <option
                   key={item}
                   value={item}
-                  className="bg-[#0E0A1C] text-[#ECEBF4]"
+                  className="bg-[#09140D] text-[#EBF4EE]"
                 >
                   {item}
                 </option>
@@ -250,7 +250,7 @@ export function ScopeForm() {
           <div className="space-y-2">
             <label
               htmlFor="scope-notes"
-              className="block text-sm font-medium text-[#ECEBF4]"
+              className="block text-sm font-medium text-[#EBF4EE]"
             >
               Scope notes
             </label>
@@ -268,13 +268,13 @@ export function ScopeForm() {
               placeholder="Systems in scope and preferred testing window"
               aria-invalid={Boolean(errors.notes)}
               aria-describedby={errors.notes ? 'scope-notes-err' : undefined}
-              className="zd-input-rule w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
+              className="zd-input-rule w-full py-2 text-base text-[#EBF4EE] placeholder:text-[#96AD9E]/50"
             />
             {errors.notes && (
               <p
                 id="scope-notes-err"
                 role="alert"
-                className="text-xs text-[#F5ECFF]"
+                className="text-xs text-[#ECFFF2]"
               >
                 {errors.notes}
               </p>
@@ -289,7 +289,7 @@ export function ScopeForm() {
             >
               Request scope
             </button>
-            <p className="text-xs text-[#A29DB8]">
+            <p className="text-xs text-[#96AD9E]">
               Local preview only. No data leaves your browser.
             </p>
           </div>

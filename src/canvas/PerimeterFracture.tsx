@@ -91,7 +91,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
         dotCalm = bakeRoundedSquare(
           7.4,
           1.5,
-          'rgba(168, 85, 247, 1)',
+          'rgba(34, 197, 94, 1)',
           undefined,
           0,
           scale,
@@ -99,24 +99,24 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
         dotAdjacent = bakeRoundedSquare(
           7.8,
           1.6,
-          'rgba(192, 132, 252, 1)',
-          'rgba(168, 85, 247, 0.52)',
+          'rgba(74, 222, 128, 1)',
+          'rgba(34, 197, 94, 0.52)',
           7,
           scale,
         );
         dotHot = bakeRoundedSquare(
           8.4,
           1.8,
-          'rgba(245, 236, 255, 1)',
-          'rgba(168, 85, 247, 0.84)',
+          'rgba(236, 255, 242, 1)',
+          'rgba(34, 197, 94, 0.84)',
           11,
           scale,
         );
         sparkSprite = bakeRoundedSquare(
           3.2,
           0.7,
-          'rgba(245, 236, 255, 1)',
-          'rgba(168, 85, 247, 0.78)',
+          'rgba(236, 255, 242, 1)',
+          'rgba(34, 197, 94, 0.78)',
           5.5,
           scale,
         );

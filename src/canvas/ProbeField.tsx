@@ -29,7 +29,7 @@ export function ProbeField() {
     const font = '500 12px "JetBrains Mono", ui-monospace, monospace';
 
     let dimSprites: BakedSprite[] = [];
-    let violetSprites: BakedSprite[] = [];
+    let greenSprites: BakedSprite[] = [];
     let hotSprites: BakedSprite[] = [];
     let spriteScale = 0;
 
@@ -38,15 +38,15 @@ export function ProbeField() {
       dimSprites = bakeGlyphTier(
         GLYPHS,
         font,
-        'rgba(162, 157, 184, 0.14)',
+        'rgba(150, 173, 158, 0.14)',
         undefined,
         26,
         scale,
       );
-      violetSprites = bakeGlyphTier(
+      greenSprites = bakeGlyphTier(
         GLYPHS,
         font,
-        'rgba(192, 132, 252, 0.44)',
+        'rgba(74, 222, 128, 0.44)',
         undefined,
         26,
         scale,
@@ -54,8 +54,8 @@ export function ProbeField() {
       hotSprites = bakeGlyphTier(
         GLYPHS,
         font,
-        'rgba(245, 236, 255, 0.64)',
-        'rgba(168, 85, 247, 0.10)',
+        'rgba(236, 255, 242, 0.64)',
+        'rgba(34, 197, 94, 0.10)',
         26,
         scale,
       );
@@ -174,7 +174,7 @@ export function ProbeField() {
           ctx.globalAlpha = 0.56 + 0.12 * Math.sin(tSec * 0.6 + n.phase);
           ctx.drawImage(s.canvas, px - s.half, py - s.half, s.cssSize, s.cssSize);
         } else if (clamped < 0.58) {
-          const s = violetSprites[n.glyphIndex];
+          const s = greenSprites[n.glyphIndex];
           ctx.globalAlpha = Math.min(0.72, 0.34 + clamped * 0.62);
           ctx.drawImage(s.canvas, px - s.half, py - s.half, s.cssSize, s.cssSize);
         } else {
