@@ -11,6 +11,7 @@ interface ScrambleTextProps {
   text: string;
   trigger?: string | number | boolean;
   durationMs?: number;
+  skipInitial?: boolean;
   className?: string;
 }
 
@@ -22,15 +23,31 @@ export function ScrambleText({
   text,
   trigger = 0,
   durationMs = 560,
+  skipInitial = false,
   className,
 }: ScrambleTextProps) {
   const visualRef = useRef<HTMLSpanElement | null>(null);
+  const initialTriggerRef = useRef(trigger);
+  const initialTextRef = useRef(text);
+  const hasTriggeredRef = useRef(false);
 
   useEffect(() => {
     const el = visualRef.current;
     if (!el) return;
 
-    if (prefersReducedMotion()) {
+    if (
+      skipInitial &&
+      !hasTriggeredRef.current &&
+      trigger === initialTriggerRef.current &&
+      text === initialTextRef.current
+    ) {
+      el.textContent = text;
+      return;
+    }
+
+    hasTriggeredRef.current = true;
+
+    if (prefersReducedMotion() || document.hidden) {
       el.textContent = text;
       return;
     }
@@ -41,7 +58,9 @@ export function ScrambleText({
 
     const tick = (now: number) => {
       if (document.hidden) {
-        rafId = requestAnimationFrame(tick);
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        el.textContent = text;
         return;
       }
 
@@ -69,8 +88,10 @@ export function ScrambleText({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [text, trigger, durationMs]);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [text, trigger, durationMs, skipInitial]);
 
   return (
     <span className={className} translate="no">

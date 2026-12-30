@@ -15,10 +15,10 @@ interface Receipt {
 }
 
 const TARGET_SURFACES = [
-  'External Perimeter & Identity',
-  'Banking / Core Payment Infrastructure',
-  'E-Commerce API & Cloud Workloads',
-  'Corporate VPN & Ransomware Containment',
+  'External perimeter and identity',
+  'Banking and core payment infrastructure',
+  'E-commerce API and cloud workloads',
+  'Corporate VPN and ransomware containment',
 ] as const;
 
 export function ScopeForm() {
@@ -32,13 +32,14 @@ export function ScopeForm() {
   const nameRef = useRef<HTMLInputElement | null>(null);
   const companyRef = useRef<HTMLInputElement | null>(null);
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  const receiptHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const nextErrors: ScopeErrors = {};
 
     if (name.trim().length < 2) {
-      nextErrors.name = 'Enter your name so we know who to address in the brief.';
+      nextErrors.name = 'Enter your name.';
     }
     if (company.trim().length < 2) {
       nextErrors.company = 'Enter your organization or team name.';
@@ -70,6 +71,9 @@ export function ScopeForm() {
       surface,
       timestamp: formattedTime,
     });
+    window.requestAnimationFrame(() => {
+      receiptHeadingRef.current?.focus();
+    });
   };
 
   const resetForm = () => {
@@ -78,53 +82,63 @@ export function ScopeForm() {
     setCompany('');
     setNotes('');
     setErrors({});
+    window.requestAnimationFrame(() => {
+      nameRef.current?.focus();
+    });
   };
 
   return (
-    <div className="zd-card p-6 sm:p-8">
+    <div className="w-full max-w-[760px]" aria-live="polite">
       {receipt ? (
-        <div aria-live="polite" className="space-y-5 font-mono text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A855F7]/30 pb-4">
-            <span className="zd-core-glow font-semibold text-[#F5ECFF]">
-              SCOPE_RECEIPT // LOGGED LOCALLY
-            </span>
-            <span translate="no" className="tabular-nums text-xs text-[#C084FC]">
+        <div className="space-y-6 bg-[#08060F]/65 p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#A855F7]/20 pb-4">
+            <h3
+              ref={receiptHeadingRef}
+              tabIndex={-1}
+              className="zd-core-glow text-sm font-semibold text-[#F5ECFF]"
+            >
+              Scope receipt logged locally
+            </h3>
+            <span
+              translate="no"
+              className="font-mono text-xs tabular-nums text-[#C084FC]"
+            >
               {receipt.refId}
             </span>
           </div>
 
-          <dl className="grid gap-3 text-xs sm:grid-cols-2">
-            <div className="border border-[#A855F7]/25 bg-[#08060F]/75 p-3">
-              <dt className="text-[#A29DB8]">Point of Contact</dt>
-              <dd className="mt-1 text-sm text-[#ECEBF4]">{receipt.name}</dd>
+          <dl className="grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-[#A29DB8]">Name</dt>
+              <dd className="mt-1 text-[#ECEBF4]">{receipt.name}</dd>
             </div>
-            <div className="border border-[#A855F7]/25 bg-[#08060F]/75 p-3">
-              <dt className="text-[#A29DB8]">Organization</dt>
-              <dd className="mt-1 text-sm text-[#ECEBF4]">{receipt.company}</dd>
+            <div>
+              <dt className="text-xs text-[#A29DB8]">Organization</dt>
+              <dd className="mt-1 text-[#ECEBF4]">{receipt.company}</dd>
             </div>
-            <div className="border border-[#A855F7]/25 bg-[#08060F]/75 p-3">
-              <dt className="text-[#A29DB8]">Target Surface</dt>
-              <dd className="mt-1 text-sm text-[#ECEBF4]">{receipt.surface}</dd>
+            <div>
+              <dt className="text-xs text-[#A29DB8]">Target surface</dt>
+              <dd className="mt-1 text-[#ECEBF4]">{receipt.surface}</dd>
             </div>
-            <div className="border border-[#A855F7]/25 bg-[#08060F]/75 p-3">
-              <dt className="text-[#A29DB8]">Simulated Timestamp</dt>
-              <dd className="mt-1 tabular-nums text-sm text-[#ECEBF4]">
+            <div>
+              <dt className="text-xs text-[#A29DB8]">Timestamp</dt>
+              <dd className="mt-1 font-mono tabular-nums text-[#ECEBF4]">
                 {receipt.timestamp}
               </dd>
             </div>
           </dl>
 
-          <p className="font-sans text-sm text-[#A29DB8]">
-            Simulated intake complete. No network request was sent — this confirmation is generated locally for portfolio demonstration.
+          <p className="text-sm text-[#A29DB8]">
+            Local preview only. No data left your browser.
           </p>
 
           <button
             type="button"
             data-interactive="true"
             onClick={resetForm}
-            className="zd-btn-ghost min-h-[44px] cursor-pointer px-5 text-xs font-medium tracking-wider uppercase"
+            className="zd-btn-ghost min-h-[44px] cursor-pointer px-5 font-mono text-xs font-medium"
           >
-            Draft Another Scope
+            New request
           </button>
         </div>
       ) : (
@@ -132,15 +146,15 @@ export function ScopeForm() {
           data-scope-form="true"
           noValidate
           onSubmit={handleSubmit}
-          className="space-y-5"
+          className="space-y-8"
         >
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div className="space-y-1.5">
+          <div className="grid gap-8 sm:grid-cols-2">
+            <div className="space-y-2">
               <label
                 htmlFor="scope-name"
-                className="block font-mono text-xs text-[#C084FC]"
+                className="block text-sm font-medium text-[#ECEBF4]"
               >
-                Operator / Contact Name
+                Name
               </label>
               <input
                 ref={nameRef}
@@ -151,30 +165,31 @@ export function ScopeForm() {
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);
-                  if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
+                  if (errors.name)
+                    setErrors((prev) => ({ ...prev, name: undefined }));
                 }}
-                placeholder="Elena Vance…"
+                placeholder="Elena Vance"
                 aria-invalid={Boolean(errors.name)}
                 aria-describedby={errors.name ? 'scope-name-err' : undefined}
-                className="min-h-[44px] w-full border border-[#A855F7]/45 bg-[#08060F]/85 px-3.5 text-sm text-[#ECEBF4] placeholder:text-[#A29DB8]/55 focus:border-[#F5ECFF]"
+                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
               />
               {errors.name && (
                 <p
                   id="scope-name-err"
                   role="alert"
-                  className="font-mono text-xs text-[#F5ECFF]"
+                  className="text-xs text-[#F5ECFF]"
                 >
                   {errors.name}
                 </p>
               )}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label
                 htmlFor="scope-company"
-                className="block font-mono text-xs text-[#C084FC]"
+                className="block text-sm font-medium text-[#ECEBF4]"
               >
-                Company / Institution
+                Organization
               </label>
               <input
                 ref={companyRef}
@@ -189,16 +204,16 @@ export function ScopeForm() {
                   if (errors.company)
                     setErrors((prev) => ({ ...prev, company: undefined }));
                 }}
-                placeholder="Northstar Clearing Group…"
+                placeholder="Northstar Clearing Group"
                 aria-invalid={Boolean(errors.company)}
                 aria-describedby={errors.company ? 'scope-company-err' : undefined}
-                className="min-h-[44px] w-full border border-[#A855F7]/45 bg-[#08060F]/85 px-3.5 text-sm text-[#ECEBF4] placeholder:text-[#A29DB8]/55 focus:border-[#F5ECFF]"
+                className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
               />
               {errors.company && (
                 <p
                   id="scope-company-err"
                   role="alert"
-                  className="font-mono text-xs text-[#F5ECFF]"
+                  className="text-xs text-[#F5ECFF]"
                 >
                   {errors.company}
                 </p>
@@ -206,34 +221,38 @@ export function ScopeForm() {
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label
               htmlFor="scope-surface"
-              className="block font-mono text-xs text-[#C084FC]"
+              className="block text-sm font-medium text-[#ECEBF4]"
             >
-              Target Surface
+              Target surface
             </label>
             <select
               id="scope-surface"
               name="surface"
               value={surface}
               onChange={(e) => setSurface(e.target.value)}
-              className="min-h-[44px] w-full border border-[#A855F7]/45 bg-[#08060F] px-3.5 text-sm text-[#ECEBF4] focus:border-[#F5ECFF]"
+              className="zd-input-rule min-h-[44px] w-full py-2 text-base text-[#ECEBF4]"
             >
               {TARGET_SURFACES.map((item) => (
-                <option key={item} value={item} className="bg-[#0E0A1C] text-[#ECEBF4]">
+                <option
+                  key={item}
+                  value={item}
+                  className="bg-[#0E0A1C] text-[#ECEBF4]"
+                >
                   {item}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label
               htmlFor="scope-notes"
-              className="block font-mono text-xs text-[#C084FC]"
+              className="block text-sm font-medium text-[#ECEBF4]"
             >
-              Objectives &amp; Environment Notes
+              Scope notes
             </label>
             <textarea
               ref={notesRef}
@@ -243,34 +262,35 @@ export function ScopeForm() {
               value={notes}
               onChange={(e) => {
                 setNotes(e.target.value);
-                if (errors.notes) setErrors((prev) => ({ ...prev, notes: undefined }));
+                if (errors.notes)
+                  setErrors((prev) => ({ ...prev, notes: undefined }));
               }}
-              placeholder="Outline key crown-jewel assets, testing window, and detection goals…"
+              placeholder="Systems in scope and preferred testing window"
               aria-invalid={Boolean(errors.notes)}
               aria-describedby={errors.notes ? 'scope-notes-err' : undefined}
-              className="w-full border border-[#A855F7]/45 bg-[#08060F]/85 px-3.5 py-2.5 text-sm text-[#ECEBF4] placeholder:text-[#A29DB8]/55 focus:border-[#F5ECFF]"
+              className="zd-input-rule w-full py-2 text-base text-[#ECEBF4] placeholder:text-[#A29DB8]/50"
             />
             {errors.notes && (
               <p
                 id="scope-notes-err"
                 role="alert"
-                className="font-mono text-xs text-[#F5ECFF]"
+                className="text-xs text-[#F5ECFF]"
               >
                 {errors.notes}
               </p>
             )}
           </div>
 
-          <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:gap-6">
             <button
               type="submit"
               data-interactive="true"
-              className="zd-btn-primary min-h-[44px] cursor-pointer px-6 font-mono text-xs font-semibold tracking-wider uppercase"
+              className="zd-btn-primary min-h-[44px] cursor-pointer px-6 font-mono text-xs font-semibold"
             >
-              Generate Scope Receipt
+              Request scope
             </button>
             <p className="text-xs text-[#A29DB8]">
-              Client-side simulation only — zero data leaves your browser.
+              Local preview only. No data leaves your browser.
             </p>
           </div>
         </form>

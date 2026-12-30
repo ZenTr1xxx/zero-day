@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { prefersReducedMotion } from '../utils/scramble';
-import { bakeGlowDot, bakeRoundedSquare } from './sprites';
+import { bakeGlowDot, bakeRoundedSquare, type BakedSprite } from './sprites';
 
 interface SkylineDot {
   x: number;
   y: number;
-  depth: 0 | 1 | 2; // 0 = distant backdrop, 1 = mid tower, 2 = foreground datacenter/window
+  depth: 0 | 1 | 2;
   litOffset: number;
 }
 
@@ -21,9 +21,10 @@ interface SkyPacket {
   y: number;
   speed: number;
   length: number;
+  grad: CanvasGradient;
 }
 
-// Normalized institutional banking & datacenter skyline blueprint (xStart, xEnd, heightFrac, depth, hasSpire)
+// Normalized institutional banking & datacenter skyline blueprint
 const BUILDINGS: ReadonlyArray<{
   x0: number;
   x1: number;
@@ -35,18 +36,18 @@ const BUILDINGS: ReadonlyArray<{
   { x0: 0.05, x1: 0.13, h: 0.56, depth: 1 },
   { x0: 0.14, x1: 0.21, h: 0.72, depth: 2, spire: true },
   { x0: 0.2, x1: 0.29, h: 0.44, depth: 0 },
-  { x0: 0.27, x1: 0.36, h: 0.5, depth: 2 }, // wide datacenter hall
-  { x0: 0.37, x1: 0.43, h: 0.82, depth: 1, spire: true }, // tall clearing tower
+  { x0: 0.27, x1: 0.36, h: 0.5, depth: 2 },
+  { x0: 0.37, x1: 0.43, h: 0.82, depth: 1, spire: true },
   { x0: 0.44, x1: 0.51, h: 0.66, depth: 2 },
   { x0: 0.52, x1: 0.61, h: 0.38, depth: 0 },
-  { x0: 0.57, x1: 0.66, h: 0.54, depth: 2 }, // regional vault block
+  { x0: 0.57, x1: 0.66, h: 0.54, depth: 2 },
   { x0: 0.67, x1: 0.74, h: 0.76, depth: 1, spire: true },
-  { x0: 0.75, x1: 0.84, h: 0.48, depth: 2 }, // server campus
+  { x0: 0.75, x1: 0.84, h: 0.48, depth: 2 },
   { x0: 0.83, x1: 0.91, h: 0.62, depth: 1 },
   { x0: 0.91, x1: 0.99, h: 0.4, depth: 0 },
 ];
 
-// Normalized exposed-node coordinates anchored on specific building roofs / ports
+// Normalized exposed-node coordinates anchored on building roofs / ports
 const EXPOSED_BLUEPRINT: ReadonlyArray<{ x: number; hFrac: number }> = [
   { x: 0.175, hFrac: 0.68 },
   { x: 0.315, hFrac: 0.48 },
@@ -59,6 +60,7 @@ const EXPOSED_BLUEPRINT: ReadonlyArray<{ x: number; hFrac: number }> = [
 
 const BEAM_SLOPE = 0.24;
 const PING_DURATION = 2.4;
+const TOP_FADE_PX = 56;
 
 /**
  * Footer — Lidar Sweep Skyline (#4).
@@ -79,51 +81,93 @@ export function LidarSkyline() {
 
     const reduced = prefersReducedMotion();
 
-    // Pre-baked rounded-square skyline sprites & circular white-violet ping sprite
-    const dotFar = bakeRoundedSquare(4, 1.1, 'rgba(94, 78, 138, 0.34)');
-    const dotMid = bakeRoundedSquare(4.5, 1.2, 'rgba(132, 108, 188, 0.56)');
-    const dotNear = bakeRoundedSquare(5, 1.4, 'rgba(168, 85, 247, 0.74)');
-    const dotScanned = bakeRoundedSquare(
-      5.5,
-      1.5,
-      'rgba(225, 198, 255, 0.96)',
-      'rgba(168, 85, 247, 0.68)',
-      7,
-    );
-    const pingCoreSprite = bakeGlowDot(
-      3.1,
-      13,
-      'rgba(245, 236, 255, 1)',
-      'rgba(192, 132, 252, 0.8)',
-      'rgba(168, 85, 247, 0)',
-    );
-    const packetSprite = bakeGlowDot(
-      1.6,
-      6,
-      'rgba(245, 236, 255, 0.95)',
-      'rgba(168, 85, 247, 0.55)',
-      'rgba(168, 85, 247, 0)',
-    );
+    let dotFar: BakedSprite;
+    let dotMid: BakedSprite;
+    let dotNear: BakedSprite;
+    let dotScanned: BakedSprite;
+    let pingCoreSprite: BakedSprite;
+    let packetSprite: BakedSprite;
+    let spriteScale = 0;
 
-    let width = 1;
-    let height = 1;
-    let dpr = 1;
+    const rebuildSprites = (scale: number) => {
+      spriteScale = scale;
+      dotFar = bakeRoundedSquare(
+        4,
+        1.1,
+        'rgba(94, 78, 138, 0.34)',
+        undefined,
+        0,
+        scale,
+      );
+      dotMid = bakeRoundedSquare(
+        4.5,
+        1.2,
+        'rgba(132, 108, 188, 0.54)',
+        undefined,
+        0,
+        scale,
+      );
+      dotNear = bakeRoundedSquare(
+        5,
+        1.4,
+        'rgba(168, 85, 247, 0.7)',
+        undefined,
+        0,
+        scale,
+      );
+      // Calmer scanned dot brightness so crisp circular #F5ECFF ping nodes pop at contact
+      dotScanned = bakeRoundedSquare(
+        5.2,
+        1.4,
+        'rgba(206, 174, 248, 0.86)',
+        'rgba(168, 85, 247, 0.44)',
+        5.5,
+        scale,
+      );
+      pingCoreSprite = bakeGlowDot(
+        3.1,
+        13,
+        'rgba(245, 236, 255, 1)',
+        'rgba(192, 132, 252, 0.82)',
+        'rgba(168, 85, 247, 0)',
+        scale,
+      );
+      packetSprite = bakeGlowDot(
+        1.6,
+        6,
+        'rgba(245, 236, 255, 0.92)',
+        'rgba(168, 85, 247, 0.52)',
+        'rgba(168, 85, 247, 0)',
+        scale,
+      );
+    };
+
+    let width = 0;
+    let height = 0;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    rebuildSprites(dpr);
+
     let dots: SkylineDot[] = [];
     let exposed: ExposedNode[] = [];
     let packets: SkyPacket[] = [];
 
-    let sweepX = -120;
+    // Cached gradients and shared trail width allocated once per resize (zero per-frame allocations)
+    let trailW = 120;
+    let beamGrad: CanvasGradient | null = null;
+    let topFadeGrad: CanvasGradient | null = null;
+
+    let sweepX = -80;
+    let initialized = false;
     let passId = 1;
     let inView = false;
 
     const beamXAtY = (y: number) => sweepX - (height - y) * BEAM_SLOPE;
 
-    const buildScene = (w: number, h: number) => {
+    const buildScene = (w: number, h: number, preserveProgress: boolean, prevW: number) => {
       const step = w < 640 ? 9 : 8;
       const baseY = h - 10;
       const maxTowerH = h * 0.76;
 
-      // Use a cell map to keep higher-depth foreground buildings crisp over backdrop
       const cellMap = new Map<string, SkylineDot>();
 
       for (const b of BUILDINGS) {
@@ -134,7 +178,6 @@ export function LidarSkyline() {
         for (let c = startCol; c <= endCol; c++) {
           const x = c * step + step * 0.5;
           for (let y = baseY; y >= topY; y -= step) {
-            // Subtle datacenter rack / window rhythm
             const rowIdx = Math.round((baseY - y) / step);
             const colLocal = c - startCol;
             const isEdge =
@@ -155,7 +198,6 @@ export function LidarSkyline() {
           }
         }
 
-        // Narrow rooftop communications spire
         if (b.spire) {
           const spireCol = Math.floor(((b.x0 + b.x1) * 0.5 * w) / step);
           const sx = spireCol * step + step * 0.5;
@@ -174,46 +216,110 @@ export function LidarSkyline() {
 
       dots = Array.from(cellMap.values());
 
-      // Anchor exposed nodes strictly onto skyline silhouettes
-      exposed = EXPOSED_BLUEPRINT.map((bp) => ({
-        nx: bp.x * w,
-        ny: baseY - bp.hFrac * maxTowerH,
-        triggeredPass: -1,
-        pingAge: -1,
-      }));
+      // Shared trail width for both beam wash and dot illumination (zero dark gap)
+      trailW = Math.min(136, Math.max(76, w * 0.13));
 
-      // Quiet horizontal upper-sky packet pulses
+      // Pre-allocate beam wash gradient in sweep-local coordinates (botX = 0)
+      const midY = h * 0.5;
+      const localMidX = -midY * BEAM_SLOPE;
+      const normLen = Math.hypot(1, BEAM_SLOPE);
+      const nx = 1 / normLen;
+      const ny = -BEAM_SLOPE / normLen;
+      const bGrad = ctx.createLinearGradient(
+        localMidX - nx * trailW,
+        midY - ny * trailW,
+        localMidX,
+        midY,
+      );
+      bGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+      bGrad.addColorStop(0.68, 'rgba(168, 85, 247, 0.11)');
+      bGrad.addColorStop(0.95, 'rgba(192, 132, 252, 0.25)');
+      bGrad.addColorStop(1, 'rgba(245, 236, 255, 0.38)');
+      beamGrad = bGrad;
+
+      // Cached 56px top vertical fade mask
+      const fadeGrad = ctx.createLinearGradient(0, 0, 0, TOP_FADE_PX);
+      fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+      fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      topFadeGrad = fadeGrad;
+
+      // Pre-allocate horizontal packet gradients in packet-local coordinates
+      const makePacket = (
+        xFrac: number,
+        yFrac: number,
+        speed: number,
+        length: number,
+      ): SkyPacket => {
+        const g = ctx.createLinearGradient(-length, 0, 0, 0);
+        g.addColorStop(0, 'rgba(168, 85, 247, 0)');
+        g.addColorStop(1, 'rgba(192, 132, 252, 0.52)');
+        return { x: w * xFrac, y: h * yFrac, speed, length, grad: g };
+      };
+
       packets = [
-        { x: w * 0.12, y: h * 0.14, speed: 54, length: 42 },
-        { x: w * 0.55, y: h * 0.21, speed: 40, length: 34 },
-        { x: w * 0.82, y: h * 0.11, speed: 66, length: 48 },
+        makePacket(0.12, 0.18, 54, 42),
+        makePacket(0.55, 0.25, 40, 34),
+        makePacket(0.82, 0.15, 66, 48),
       ];
 
-      // Start beam cleanly to the left of all buildings so zero markers pre-trigger
-      sweepX = -80;
-      passId += 1;
+      if (preserveProgress && prevW > 0) {
+        sweepX = (sweepX / prevW) * w;
+      } else {
+        sweepX = -80;
+        passId += 1;
+      }
+
+      // Preserve active ping states across real resizes while keeping strict beam sync
+      const prevExposed = exposed;
+      exposed = EXPOSED_BLUEPRINT.map((bp, idx) => {
+        const nxPos = bp.x * w;
+        const nyPos = baseY - bp.hFrac * maxTowerH;
+        const old = preserveProgress ? prevExposed[idx] : undefined;
+        const alreadyPassed = nxPos - beamXAtY(nyPos) <= 0;
+        return {
+          nx: nxPos,
+          ny: nyPos,
+          triggeredPass:
+            old && alreadyPassed ? old.triggeredPass : alreadyPassed ? passId : -1,
+          pingAge: old && alreadyPassed ? old.pingAge : -1,
+        };
+      });
     };
 
     const resize = (w: number, h: number) => {
-      width = Math.max(1, Math.floor(w));
-      height = Math.max(1, Math.floor(h));
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextW = Math.max(1, Math.floor(w));
+      const nextH = Math.max(1, Math.floor(h));
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (
+        initialized &&
+        Math.abs(nextW - width) < 2 &&
+        Math.abs(nextH - height) < 2 &&
+        nextDpr === dpr
+      ) {
+        return;
+      }
+
+      const prevW = width;
+      width = nextW;
+      height = nextH;
+      dpr = nextDpr;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      buildScene(width, height);
+
+      if (spriteScale !== dpr) {
+        rebuildSprites(dpr);
+      }
+
+      buildScene(width, height, initialized, prevW);
+      initialized = true;
     };
 
     const render = (dt: number) => {
-      ctx.clearRect(0, 0, width, height);
+      if (width <= 0 || height <= 0) return;
 
-      // Subtle horizon baseline
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, height - 6);
-      ctx.lineTo(width, height - 6);
-      ctx.stroke();
+      ctx.clearRect(0, 0, width, height);
 
       // Advance angled lidar beam left -> right
       if (!reduced) {
@@ -226,7 +332,7 @@ export function LidarSkyline() {
         }
       }
 
-      // Draw faint horizontal sky packet pulses
+      // Draw faint horizontal sky packet pulses (pre-allocated gradients)
       if (!reduced) {
         for (let i = 0; i < packets.length; i++) {
           const p = packets[i];
@@ -234,92 +340,104 @@ export function LidarSkyline() {
           if (p.x - p.length > width + 40) {
             p.x = -40;
           }
-          const grad = ctx.createLinearGradient(p.x - p.length, p.y, p.x, p.y);
-          grad.addColorStop(0, 'rgba(168, 85, 247, 0)');
-          grad.addColorStop(1, 'rgba(192, 132, 252, 0.55)');
-          ctx.strokeStyle = grad;
+
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.strokeStyle = p.grad;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
-          ctx.moveTo(p.x - p.length, p.y);
-          ctx.lineTo(p.x, p.y);
+          ctx.moveTo(-p.length, 0);
+          ctx.lineTo(0, 0);
           ctx.stroke();
+          ctx.restore();
 
-          ctx.globalAlpha = 0.85;
+          ctx.globalAlpha = 0.8;
           ctx.drawImage(
             packetSprite.canvas,
             p.x - packetSprite.half,
             p.y - packetSprite.half,
+            packetSprite.cssSize,
+            packetSprite.cssSize,
           );
         }
         ctx.globalAlpha = 1;
       }
 
-      // Draw angled diagonal lidar sweep wash behind skyline highlights
-      if (!reduced) {
-        const topX = beamXAtY(0);
-        const botX = beamXAtY(height);
-        const trailW = Math.min(140, width * 0.14);
-
-        const midY = height * 0.5;
-        const midX = beamXAtY(midY);
-        const normLen = Math.hypot(1, BEAM_SLOPE);
-        const nx = 1 / normLen;
-        const ny = -BEAM_SLOPE / normLen;
-
-        const beamGrad = ctx.createLinearGradient(
-          midX - nx * trailW,
-          midY - ny * trailW,
-          midX,
-          midY,
-        );
-        beamGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
-        beamGrad.addColorStop(0.68, 'rgba(168, 85, 247, 0.12)');
-        beamGrad.addColorStop(0.96, 'rgba(192, 132, 252, 0.28)');
-        beamGrad.addColorStop(1, 'rgba(245, 236, 255, 0.42)');
+      // Draw angled diagonal lidar sweep wash & leading beam line (pre-allocated gradient)
+      if (!reduced && beamGrad) {
+        const localTopX = -height * BEAM_SLOPE;
+        ctx.save();
+        ctx.translate(sweepX, 0);
 
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
-        ctx.moveTo(topX - trailW, 0);
-        ctx.lineTo(topX, 0);
-        ctx.lineTo(botX, height);
-        ctx.lineTo(botX - trailW, height);
+        ctx.moveTo(localTopX - trailW, 0);
+        ctx.lineTo(localTopX, 0);
+        ctx.lineTo(0, height);
+        ctx.lineTo(-trailW, height);
         ctx.closePath();
         ctx.fill();
 
-        // Crisp leading lidar line
-        ctx.strokeStyle = 'rgba(245, 236, 255, 0.72)';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(245, 236, 255, 0.68)';
+        ctx.lineWidth = 1.35;
         ctx.beginPath();
-        ctx.moveTo(topX, 0);
-        ctx.lineTo(botX, height);
+        ctx.moveTo(localTopX, 0);
+        ctx.lineTo(0, height);
         ctx.stroke();
+
+        ctx.restore();
       }
 
-      // Draw tonal rounded-square skyline dots
+      // Smooth top 56px vertical dissolve so beam wash, beam line, and sky packets have zero hard top seam
+      if (topFadeGrad) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = topFadeGrad;
+        ctx.fillRect(0, 0, width, TOP_FADE_PX);
+        ctx.restore();
+      }
+
+      // Subtle horizon baseline
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, height - 6);
+      ctx.lineTo(width, height - 6);
+      ctx.stroke();
+
+      // Draw tonal rounded-square skyline dots using shared trailW
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i];
         const dx = d.x - beamXAtY(d.y);
 
-        // Trailing illumination ONLY at or behind the beam (dx <= 0), never ahead
-        if (!reduced && dx <= 0 && dx > -92) {
-          const boost = 1 + dx / 92; // 1 right on beam -> 0 at trail tail
-          ctx.globalAlpha = 0.42 + boost * 0.58;
+        // Trailing illumination ONLY at or behind the beam (dx <= 0), matching beam wash width exactly
+        if (!reduced && dx <= 0 && dx > -trailW) {
+          const boost = 1 + dx / trailW;
+          ctx.globalAlpha = 0.42 + boost * 0.5;
           ctx.drawImage(
             dotScanned.canvas,
             d.x - dotScanned.half,
             d.y - dotScanned.half,
+            dotScanned.cssSize,
+            dotScanned.cssSize,
           );
         } else {
           const sprite =
             d.depth === 2 ? dotNear : d.depth === 1 ? dotMid : dotFar;
-          ctx.globalAlpha = 0.82 - d.litOffset;
-          ctx.drawImage(sprite.canvas, d.x - sprite.half, d.y - sprite.half);
+          ctx.globalAlpha = 0.8 - d.litOffset;
+          ctx.drawImage(
+            sprite.canvas,
+            d.x - sprite.half,
+            d.y - sprite.half,
+            sprite.cssSize,
+            sprite.cssSize,
+          );
         }
       }
       ctx.globalAlpha = 1;
 
       // STRICT BEAM-SYNC EXPOSED NODE MARKERS:
-      // Invisible while dx = nx - beamXAtY(ny) > 0; ignite ONLY when beam reaches nx (dx <= 0).
+      // 100% invisible while dx = nx - beamXAtY(ny) > 0; ignite ONLY at/after beam contact (dx <= 0).
       if (!reduced) {
         for (let i = 0; i < exposed.length; i++) {
           const node = exposed[i];
@@ -341,7 +459,6 @@ export function LidarSkyline() {
             const easeOut = 1 - Math.pow(1 - t, 3);
             const alpha = Math.pow(1 - t, 1.45);
 
-            // Expanding pure violet circular ping ring (NO square-in-square, NO coral-red)
             const ringRadius = 4 + easeOut * 25;
             ctx.strokeStyle = `rgba(168, 85, 247, ${(alpha * 0.88).toFixed(3)})`;
             ctx.lineWidth = 1.6;
@@ -349,10 +466,9 @@ export function LidarSkyline() {
             ctx.arc(node.nx, node.ny, ringRadius, 0, Math.PI * 2);
             ctx.stroke();
 
-            // Secondary crisp inner ring early in ping lifecycle
             if (t < 0.55) {
               const innerT = t / 0.55;
-              const innerAlpha = (1 - innerT) * 0.72;
+              const innerAlpha = (1 - innerT) * 0.75;
               ctx.strokeStyle = `rgba(245, 236, 255, ${innerAlpha.toFixed(3)})`;
               ctx.lineWidth = 1.1;
               ctx.beginPath();
@@ -360,12 +476,13 @@ export function LidarSkyline() {
               ctx.stroke();
             }
 
-            // Crisp glowing circular #F5ECFF dot (pre-baked radial sprite)
             ctx.globalAlpha = Math.min(1, alpha * 1.15);
             ctx.drawImage(
               pingCoreSprite.canvas,
               node.nx - pingCoreSprite.half,
               node.ny - pingCoreSprite.half,
+              pingCoreSprite.cssSize,
+              pingCoreSprite.cssSize,
             );
             ctx.globalAlpha = 1;
           }
@@ -446,7 +563,7 @@ export function LidarSkyline() {
     <div
       ref={containerRef}
       aria-hidden="true"
-      className="relative h-[210px] w-full overflow-hidden sm:h-[245px]"
+      className="relative h-[220px] w-full overflow-hidden sm:h-[260px]"
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>

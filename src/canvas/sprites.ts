@@ -1,11 +1,11 @@
 export interface BakedSprite {
   canvas: HTMLCanvasElement;
-  size: number;
+  cssSize: number;
   half: number;
 }
 
 /**
- * Pre-bake a circular glowing dot/spark onto an offscreen canvas.
+ * Pre-bake a circular glowing dot/spark onto a DPR-scaled offscreen canvas.
  * Allows thousands of glowing particles via drawImage() with ZERO ctx.shadowBlur in rAF.
  */
 export function bakeGlowDot(
@@ -14,14 +14,17 @@ export function bakeGlowDot(
   coreColor: string,
   midColor: string,
   outerColor: string,
+  scale = 1,
 ): BakedSprite {
-  const size = Math.ceil(haloRadius * 2 + 4);
-  const half = size / 2;
+  const cssSize = Math.ceil(haloRadius * 2 + 4);
+  const half = cssSize / 2;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = Math.max(1, Math.ceil(cssSize * scale));
+  canvas.height = Math.max(1, Math.ceil(cssSize * scale));
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { canvas, size, half };
+  if (!ctx) return { canvas, cssSize, half };
+
+  ctx.scale(scale, scale);
 
   const grad = ctx.createRadialGradient(half, half, 0, half, half, haloRadius);
   grad.addColorStop(0, coreColor);
@@ -38,11 +41,11 @@ export function bakeGlowDot(
   ctx.arc(half, half, coreRadius, 0, Math.PI * 2);
   ctx.fill();
 
-  return { canvas, size, half };
+  return { canvas, cssSize, half };
 }
 
 /**
- * Pre-bake a crisp rounded-square dot with optional radial halo (for Fracture & Lidar grids).
+ * Pre-bake a crisp rounded-square dot with optional radial halo onto a DPR-scaled offscreen canvas.
  */
 export function bakeRoundedSquare(
   boxSize: number,
@@ -50,15 +53,18 @@ export function bakeRoundedSquare(
   fill: string,
   haloColor?: string,
   haloSpread = 0,
+  scale = 1,
 ): BakedSprite {
   const pad = Math.ceil(haloSpread + 2);
-  const size = Math.ceil(boxSize + pad * 2);
-  const half = size / 2;
+  const cssSize = Math.ceil(boxSize + pad * 2);
+  const half = cssSize / 2;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = Math.max(1, Math.ceil(cssSize * scale));
+  canvas.height = Math.max(1, Math.ceil(cssSize * scale));
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { canvas, size, half };
+  if (!ctx) return { canvas, cssSize, half };
+
+  ctx.scale(scale, scale);
 
   if (haloColor && haloSpread > 0) {
     const grad = ctx.createRadialGradient(
@@ -72,7 +78,7 @@ export function bakeRoundedSquare(
     grad.addColorStop(0, haloColor);
     grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, cssSize, cssSize);
   }
 
   const x = half - boxSize / 2;
@@ -93,11 +99,11 @@ export function bakeRoundedSquare(
   ctx.closePath();
   ctx.fill();
 
-  return { canvas, size, half };
+  return { canvas, cssSize, half };
 }
 
 /**
- * Pre-bake monospace glyphs into offscreen sprites across brightness tiers.
+ * Pre-bake monospace glyphs into DPR-scaled offscreen sprites across brightness tiers.
  */
 export function bakeGlyphTier(
   glyphs: readonly string[],
@@ -105,21 +111,25 @@ export function bakeGlyphTier(
   color: string,
   haloColor?: string,
   cellSize = 28,
+  scale = 1,
 ): BakedSprite[] {
-  const half = cellSize / 2;
+  const cssSize = cellSize;
+  const half = cssSize / 2;
   return glyphs.map((ch) => {
     const canvas = document.createElement('canvas');
-    canvas.width = cellSize;
-    canvas.height = cellSize;
+    canvas.width = Math.max(1, Math.ceil(cssSize * scale));
+    canvas.height = Math.max(1, Math.ceil(cssSize * scale));
     const ctx = canvas.getContext('2d');
-    if (!ctx) return { canvas, size: cellSize, half };
+    if (!ctx) return { canvas, cssSize, half };
+
+    ctx.scale(scale, scale);
 
     if (haloColor) {
       const grad = ctx.createRadialGradient(half, half, 1, half, half, half);
       grad.addColorStop(0, haloColor);
       grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, cellSize, cellSize);
+      ctx.fillRect(0, 0, cssSize, cssSize);
     }
 
     ctx.font = font;
@@ -128,6 +138,6 @@ export function bakeGlyphTier(
     ctx.fillStyle = color;
     ctx.fillText(ch, half, half + 0.5);
 
-    return { canvas, size: cellSize, half };
+    return { canvas, cssSize, half };
   });
 }

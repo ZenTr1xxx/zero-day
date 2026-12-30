@@ -18,6 +18,16 @@ interface LogEntry {
 }
 
 const MAX_MISSES = 4;
+const HITSTOP_MS = 180;
+const TIMING_GRACE_MS = 260;
+
+const STAGE_LABELS: Record<TerminalStage, string> = {
+  auth: 'Sign in',
+  target: 'Target',
+  confirm: 'Authorize',
+  timing: 'Timing lock',
+  outcome: 'Outcome',
+};
 
 /**
  * Interactive Red Team Terminal (zeroday@ops).
@@ -36,7 +46,7 @@ export function TerminalSim() {
     {
       id: 1,
       tone: 'muted',
-      text: 'session initialized // isolated sandbox telemetry active',
+      text: 'Sandbox ready.',
     },
   ]);
 
@@ -44,11 +54,12 @@ export function TerminalSim() {
   const [hits, setHits] = useState(0);
   const [misses, setMisses] = useState(0);
   const [windowStartPct, setWindowStartPct] = useState(38);
+  const [windowWidthPct, setWindowWidthPct] = useState(22);
   const [timingFlash, setTimingFlash] = useState<'none' | 'hit' | 'miss' | 'full'>(
     'none',
   );
   const [timingNote, setTimingNote] = useState(
-    'Press Space, Enter, or tap the bar when the needle crosses the violet band.',
+    'Press Space, Enter, or click the bar when the needle enters the violet window.',
   );
 
   // Outcome Fork discrete state
@@ -63,23 +74,45 @@ export function TerminalSim() {
   const confirmInputRef = useRef<HTMLInputElement | null>(null);
   const timingBarRef = useRef<HTMLButtonElement | null>(null);
   const reportBtnRef = useRef<HTMLButtonElement | null>(null);
+  const newTargetBtnRef = useRef<HTMLButtonElement | null>(null);
   const terminalRootRef = useRef<HTMLDivElement | null>(null);
+  const terminalInViewRef = useRef(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const needleRef = useRef<HTMLDivElement | null>(null);
 
   // Mutable animation refs read inside rAF
   const trackWidthRef = useRef(300);
-  const needlePosRef = useRef(0.08); // normalized [0..1]
+  const needlePosRef = useRef(0.08);
   const needleDirRef = useRef(1);
   const hitsRef = useRef(0);
   const missesRef = useRef(0);
   const windowStartRef = useRef(38);
+  const windowWidthRef = useRef(22);
+  const hitstopUntilRef = useRef(0);
   const lockedDoneRef = useRef(false);
+
+  const flashTimerRef = useRef<number | null>(null);
+  const hitstopTimerRef = useRef<number | null>(null);
   const resolveTimerRef = useRef<number | null>(null);
+
+  const clearTimingTimers = useCallback(() => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    if (hitstopTimerRef.current !== null) {
+      window.clearTimeout(hitstopTimerRef.current);
+      hitstopTimerRef.current = null;
+    }
+    if (resolveTimerRef.current !== null) {
+      window.clearTimeout(resolveTimerRef.current);
+      resolveTimerRef.current = null;
+    }
+  }, []);
 
   const appendLog = useCallback((text: string, tone: LogEntry['tone'] = 'muted') => {
     const id = nextLogId.current++;
-    setLogs((prev) => [...prev.slice(-7), { id, tone, text }]);
+    setLogs((prev) => [...prev.slice(-6), { id, tone, text }]);
   }, []);
 
   const enterStage = useCallback((next: TerminalStage) => {
@@ -87,10 +120,31 @@ export function TerminalSim() {
     setStage(next);
   }, []);
 
-  // Measure Timing Lock track via ResizeObserver (never getBoundingClientRect inside rAF)
+  // Track whether terminal is visible in viewport so global Space never hijacks scrolling off-screen
+  useEffect(() => {
+    const root = terminalRootRef.current;
+    if (!root) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        terminalInViewRef.current = entries[0]?.isIntersecting ?? false;
+      },
+      { threshold: 0.1 },
+    );
+    io.observe(root);
+    return () => io.disconnect();
+  }, []);
+
+  // Measure Timing Lock track synchronously on entry and keep synced via ResizeObserver
   useEffect(() => {
     const track = trackRef.current;
     if (!track || stage !== 'timing') return;
+
+    const initialW = Math.max(80, track.clientWidth);
+    trackWidthRef.current = initialW;
+    if (needleRef.current) {
+      const px = needlePosRef.current * Math.max(0, initialW - 4);
+      needleRef.current.style.transform = `translate3d(${px.toFixed(2)}px, 0, 0)`;
+    }
 
     const ro = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -113,6 +167,13 @@ export function TerminalSim() {
     const tick = (now: number) => {
       rafId = 0;
       if (document.hidden || lockedDoneRef.current) return;
+
+      // Freeze needle cleanly during Hit 1 hitstop
+      if (now < hitstopUntilRef.current) {
+        lastTime = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
@@ -154,18 +215,16 @@ export function TerminalSim() {
 
   useEffect(() => {
     return () => {
-      if (resolveTimerRef.current) {
-        window.clearTimeout(resolveTimerRef.current);
-      }
+      clearTimingTimers();
     };
-  }, []);
+  }, [clearTimingTimers]);
 
   // Step 1: Operator sign-in
   const handleAuthSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleaned = operatorInput.trim().slice(0, 28) || 'guest';
     setOperatorName(cleaned);
-    appendLog(`operator authenticated as ${cleaned}`, 'accent');
+    appendLog(`operator signed in as ${cleaned}`, 'accent');
     enterStage('target');
     window.setTimeout(() => {
       firstTargetBtnRef.current?.focus({ preventScroll: true });
@@ -177,7 +236,10 @@ export function TerminalSim() {
     (target: TerminalTarget) => {
       setSelectedTarget(target);
       setConfirmInput('');
-      appendLog(`target queued: [${target.key}] ${target.name} (${target.cidr})`, 'muted');
+      appendLog(
+        `target queued: [${target.key}] ${target.name} (${target.cidr})`,
+        'muted',
+      );
       enterStage('confirm');
       window.setTimeout(() => {
         confirmInputRef.current?.focus({ preventScroll: true });
@@ -188,29 +250,33 @@ export function TerminalSim() {
 
   // Start Timing Lock
   const startTimingLock = useCallback(() => {
+    clearTimingTimers();
     hitsRef.current = 0;
     missesRef.current = 0;
     lockedDoneRef.current = false;
+    hitstopUntilRef.current = 0;
     needlePosRef.current = 0.08;
     needleDirRef.current = 1;
     windowStartRef.current = 38;
+    windowWidthRef.current = 22;
 
     setHits(0);
     setMisses(0);
     setWindowStartPct(38);
+    setWindowWidthPct(22);
     setTimingFlash('none');
     setTimingNote(
-      'Press Space, Enter, or tap the bar when the needle crosses the violet band.',
+      'Press Space, Enter, or click the bar when the needle enters the violet window.',
     );
     setShowReport(false);
     setPatched(false);
 
-    appendLog(`authorization confirmed [Y] — calibrating timing lock…`, 'accent');
+    appendLog('authorization confirmed [Y]: calibrating timing lock', 'accent');
     enterStage('timing');
     window.setTimeout(() => {
       timingBarRef.current?.focus({ preventScroll: true });
     }, 20);
-  }, [appendLog, enterStage]);
+  }, [appendLog, clearTimingTimers, enterStage]);
 
   // Step 3: Linux [Y/n] confirm or abort
   const handleConfirmDecision = useCallback(
@@ -219,7 +285,7 @@ export function TerminalSim() {
         startTimingLock();
       } else {
         appendLog(
-          `simulation aborted by ${operatorName} [n] — target lock released`,
+          `simulation aborted by ${operatorName} [n]: target lock released`,
           'muted',
         );
         setConfirmInput('');
@@ -234,8 +300,10 @@ export function TerminalSim() {
 
   const handleConfirmSubmit = (e: FormEvent) => {
     e.preventDefault();
-    // Ignore stray Enter immediately following a rapid "1 + Enter" target selection
-    if (performance.now() - stepEnteredAtRef.current < 260 && confirmInput === '') {
+    if (
+      performance.now() - stepEnteredAtRef.current < TIMING_GRACE_MS &&
+      confirmInput === ''
+    ) {
       return;
     }
     const val = confirmInput.trim().toLowerCase();
@@ -244,7 +312,7 @@ export function TerminalSim() {
     } else if (val === 'n' || val === 'no') {
       handleConfirmDecision('no');
     } else {
-      appendLog(`unrecognized input "${val}" — enter Y or n`, 'muted');
+      appendLog(`unrecognized input "${val}": enter Y or n`, 'muted');
       setConfirmInput('');
     }
   };
@@ -253,32 +321,35 @@ export function TerminalSim() {
   const completeTimingLock = useCallback(
     (reason: 'manual' | 'auto-skip' | 'auto-misses') => {
       if (lockedDoneRef.current) return;
+      clearTimingTimers();
       lockedDoneRef.current = true;
+      hitstopUntilRef.current = 0;
       setTimingFlash('full');
       setHits(2);
       hitsRef.current = 2;
 
       if (reason === 'manual') {
-        setTimingNote('Lock confirmed — ACCESS_PATH_CONFIRMED.');
+        setTimingNote('Lock confirmed: ACCESS_PATH_CONFIRMED.');
         appendLog(
-          `token resolved (${selectedTarget.tokenTarget}) — ACCESS_PATH_CONFIRMED`,
+          `token resolved (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
           'core',
         );
       } else if (reason === 'auto-misses') {
-        setTimingNote('Auto-calibration engaged — ACCESS_PATH_CONFIRMED.');
+        setTimingNote('Auto-calibration engaged: ACCESS_PATH_CONFIRMED.');
         appendLog(
-          `auto-calibration resolved (${selectedTarget.tokenTarget}) — ACCESS_PATH_CONFIRMED`,
+          `auto-calibration resolved (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
           'core',
         );
       } else {
-        setTimingNote('Auto-run sequence completed — ACCESS_PATH_CONFIRMED.');
+        setTimingNote('Auto-run sequence completed: ACCESS_PATH_CONFIRMED.');
         appendLog(
-          `auto-run sequence locked (${selectedTarget.tokenTarget}) — ACCESS_PATH_CONFIRMED`,
+          `auto-run locked (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
           'core',
         );
       }
 
       resolveTimerRef.current = window.setTimeout(() => {
+        resolveTimerRef.current = null;
         setStatusFlipCount((c) => c + 1);
         enterStage('outcome');
         window.setTimeout(() => {
@@ -286,18 +357,26 @@ export function TerminalSim() {
         }, 20);
       }, 620);
     },
-    [appendLog, enterStage, selectedTarget.tokenTarget],
+    [appendLog, clearTimingTimers, enterStage, selectedTarget.tokenTarget],
   );
 
   // Timing Lock hit attempt
   const handleTimingStrike = useCallback(() => {
     if (stage !== 'timing' || lockedDoneRef.current) return;
+    const now = performance.now();
+    // Ignore accidental Enter carry-over from [Y/n] and double-strikes during Hit 1 hitstop
+    if (now - stepEnteredAtRef.current < TIMING_GRACE_MS) return;
+    if (now < hitstopUntilRef.current) return;
+
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
 
     const currentHits = hitsRef.current;
-    const widthPct = currentHits === 0 ? 22 : 14;
+    const widthPct = windowWidthRef.current;
     const startPct = windowStartRef.current;
     const needlePct = needlePosRef.current * 100;
-    // Slight ergonomic grace margin (+/- 1.2%) so crisp taps feel rewarding
     const isHit =
       needlePct >= startPct - 1.2 && needlePct <= startPct + widthPct + 1.2;
 
@@ -305,16 +384,23 @@ export function TerminalSim() {
       if (currentHits === 0) {
         hitsRef.current = 1;
         setHits(1);
-        // Shift and narrow lock window for hit 2
-        const nextStart = startPct < 45 ? 58 : 24;
-        windowStartRef.current = nextStart;
-        setWindowStartPct(nextStart);
+        hitstopUntilRef.current = now + HITSTOP_MS;
         setTimingFlash('hit');
-        setTimingNote('Lock 1/2 captured — narrow window active for final confirmation.');
-        appendLog('timing lock [1/2] captured — half-token decrypted', 'accent');
-        window.setTimeout(() => {
-          if (!lockedDoneRef.current) setTimingFlash('none');
-        }, 260);
+        setTimingNote(
+          'Lock 1/2 captured. Narrow window active for final confirmation.',
+        );
+        appendLog('timing lock [1/2] captured: half-token decrypted', 'accent');
+
+        const nextStart = startPct < 45 ? 58 : 24;
+        hitstopTimerRef.current = window.setTimeout(() => {
+          hitstopTimerRef.current = null;
+          if (lockedDoneRef.current) return;
+          windowStartRef.current = nextStart;
+          windowWidthRef.current = 14;
+          setWindowStartPct(nextStart);
+          setWindowWidthPct(14);
+          setTimingFlash('none');
+        }, HITSTOP_MS);
       } else {
         completeTimingLock('manual');
       }
@@ -328,9 +414,10 @@ export function TerminalSim() {
         completeTimingLock('auto-misses');
       } else {
         setTimingNote(
-          `Offset detected — recalibrating sweep (${nextMisses}/${MAX_MISSES}). Try again or use Skip / auto-run.`,
+          `Offset detected (${nextMisses}/${MAX_MISSES}). Try again or select Skip / auto-run.`,
         );
-        window.setTimeout(() => {
+        flashTimerRef.current = window.setTimeout(() => {
+          flashTimerRef.current = null;
           if (!lockedDoneRef.current) setTimingFlash('none');
         }, 220);
       }
@@ -339,32 +426,47 @@ export function TerminalSim() {
 
   // Step 5: Outcome actions
   const handleToggleReport = useCallback(() => {
-    setShowReport(true);
-    appendLog(`opened sanitized remediation brief for ${selectedTarget.name}`, 'accent');
-  }, [appendLog, selectedTarget.name]);
+    if (!showReport) {
+      appendLog(
+        `opened sanitized remediation brief for ${selectedTarget.name}`,
+        'accent',
+      );
+    }
+    setShowReport((v) => !v);
+  }, [appendLog, selectedTarget.name, showReport]);
 
   const handleApplyPatch = useCallback(() => {
     if (patched) return;
     setPatched(true);
     setStatusFlipCount((c) => c + 1);
     appendLog(
-      `applied 3 remediation controls on ${selectedTarget.name} — risk reduced to 0%`,
+      `applied 3 remediation controls on ${selectedTarget.name}: risk reduced to 0%`,
       'core',
     );
-  }, [appendLog, patched, selectedTarget.name]);
+    // Shift keyboard focus smoothly so focus is never lost on the newly disabled button
+    window.setTimeout(() => {
+      if (showReport) {
+        newTargetBtnRef.current?.focus({ preventScroll: true });
+      } else {
+        reportBtnRef.current?.focus({ preventScroll: true });
+      }
+    }, 0);
+  }, [appendLog, patched, selectedTarget.name, showReport]);
 
   const handleNewTarget = useCallback(() => {
+    clearTimingTimers();
     setShowReport(false);
     setPatched(false);
-    appendLog(`ready for next authorized scope (${operatorName})`, 'muted');
+    appendLog(`ready for next authorized target (${operatorName})`, 'muted');
     enterStage('target');
     window.setTimeout(() => {
       firstTargetBtnRef.current?.focus({ preventScroll: true });
     }, 20);
-  }, [appendLog, enterStage, operatorName]);
+  }, [appendLog, clearTimingTimers, enterStage, operatorName]);
 
   // Keyboard shortcuts scoped to the terminal container
   const handleTerminalKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.repeat) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     const isTypingInput = tag === 'INPUT' || tag === 'TEXTAREA';
 
@@ -376,8 +478,9 @@ export function TerminalSim() {
       }
     } else if (stage === 'timing') {
       if (e.key === ' ' || e.key === 'Enter') {
-        // Don't hijack Enter/Space if user explicitly focused the Skip button
-        const btn = (e.target as HTMLElement | null)?.closest('[data-skip-btn="true"]');
+        const btn = (e.target as HTMLElement | null)?.closest(
+          '[data-skip-btn="true"]',
+        );
         if (btn) return;
         e.preventDefault();
         handleTimingStrike();
@@ -397,16 +500,18 @@ export function TerminalSim() {
     }
   };
 
-  // Global Space/Enter convenience during Timing Lock when terminal is active
+  // Global Space/Enter convenience during Timing Lock ONLY when terminal is in viewport
   useEffect(() => {
     if (stage !== 'timing') return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.repeat) return;
       if (e.key !== ' ' && e.key !== 'Enter') return;
+      if (!terminalInViewRef.current) return;
+
       const activeEl = document.activeElement as HTMLElement | null;
       if (activeEl?.closest('form[data-scope-form="true"]')) return;
       if (activeEl?.closest('[data-skip-btn="true"]')) return;
       if (activeEl?.closest('[data-timing-btn="true"]')) return;
-      // Only capture global Space/Enter when focus is inside terminal or on body
       if (
         activeEl &&
         activeEl !== document.body &&
@@ -430,48 +535,34 @@ export function TerminalSim() {
         ? `${selectedTarget.tokenTarget.slice(0, halfLen)}#7$Q`
         : selectedTarget.tokenTarget;
 
-  const currentWindowWidth = hits === 0 ? 22 : 14;
   const riskValue = patched ? 0 : selectedTarget.initialRisk;
 
   return (
     <div
       ref={terminalRootRef}
       onKeyDown={handleTerminalKeyDown}
-      className="zd-card relative overflow-hidden rounded-sm font-mono"
+      className="zd-console relative w-full max-w-[980px] overflow-hidden font-mono"
     >
       {/* Terminal Chrome Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A855F7]/35 bg-[#08060F]/85 px-4 py-3 text-xs">
-        <div className="flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="inline-block h-2.5 w-2.5 rounded-full bg-[#F5ECFF] shadow-[0_0_10px_rgba(168,85,247,0.95)]"
-          />
-          <span translate="no" className="font-semibold text-[#ECEBF4]">
-            zeroday@ops:~
-          </span>
-          <span className="hidden text-[#A29DB8] sm:inline">
-            // authorized red-team simulator
-          </span>
-        </div>
-        <div className="flex items-center gap-3 text-[11px] text-[#A29DB8]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A855F7]/18 bg-[#08060F]/60 px-4 py-3 text-xs sm:px-6">
+        <span translate="no" className="font-semibold text-[#ECEBF4]">
+          zeroday@ops:~
+        </span>
+        <div className="flex items-center gap-4 text-[#A29DB8]">
           <span translate="no">
-            OP: <strong className="font-medium text-[#C084FC]">{operatorName}</strong>
+            Operator:{' '}
+            <strong className="font-medium text-[#ECEBF4]">{operatorName}</strong>
           </span>
-          <span
-            translate="no"
-            className="border border-[#A855F7]/45 bg-[#A855F7]/12 px-2 py-0.5 text-[#F5ECFF]"
-          >
-            {stage.toUpperCase()}
-          </span>
+          <span className="text-[#C084FC]">{STAGE_LABELS[stage]}</span>
         </div>
       </div>
 
       {/* Terminal Body */}
-      <div className="space-y-5 p-4 text-sm sm:p-6">
-        {/* Compact scrolling telemetry log */}
+      <div className="space-y-6 px-4 py-5 text-sm sm:p-6">
+        {/* Compact telemetry log */}
         <div
           aria-live="polite"
-          className="space-y-1 border-b border-[#A855F7]/20 pb-4 text-xs leading-relaxed"
+          className="space-y-1 border-b border-[#A855F7]/18 pb-4 text-xs leading-relaxed"
         >
           {logs.map((entry) => (
             <div
@@ -484,7 +575,7 @@ export function TerminalSim() {
                     : 'text-[#A29DB8]'
               }
             >
-              <span aria-hidden="true" className="mr-2 text-[#A855F7]/80">
+              <span aria-hidden="true" className="mr-2 text-[#A855F7]/75">
                 &gt;
               </span>
               {entry.text}
@@ -500,13 +591,10 @@ export function TerminalSim() {
                 htmlFor="zd-operator-input"
                 className="block text-sm text-[#ECEBF4]"
               >
-                <span translate="no" className="text-[#C084FC]">
-                  zeroday@ops:~$
-                </span>{' '}
                 Enter operator name
               </label>
               <p className="text-xs text-[#A29DB8]">
-                Leave blank and press Enter to proceed as{' '}
+                Leave blank and press Enter to continue as{' '}
                 <code translate="no" className="text-[#ECEBF4]">
                   guest
                 </code>
@@ -515,8 +603,11 @@ export function TerminalSim() {
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="flex min-h-[44px] flex-1 items-center border border-[#A855F7]/45 bg-[#08060F]/85 px-3 focus-within:border-[#F5ECFF] focus-within:ring-2 focus-within:ring-[#A855F7]/70">
-                <span aria-hidden="true" className="mr-2 text-[#A855F7]">
+              <div className="relative flex-1">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#A855F7]"
+                >
                   &gt;
                 </span>
                 <input
@@ -528,15 +619,15 @@ export function TerminalSim() {
                   maxLength={28}
                   value={operatorInput}
                   onChange={(e) => setOperatorInput(e.target.value)}
-                  placeholder="guest…"
-                  className="w-full bg-transparent py-2 text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/60 focus:outline-none"
+                  placeholder="guest"
+                  className="min-h-[44px] w-full border-b border-[#A855F7]/40 bg-[#08060F]/60 py-2 pr-3 pl-8 text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/55 transition-colors duration-150 focus:border-[#F5ECFF]"
                 />
               </div>
 
               <button
                 type="submit"
                 data-interactive="true"
-                className="zd-btn-primary min-h-[44px] cursor-pointer px-5 text-xs font-semibold tracking-wider uppercase"
+                className="zd-btn-primary min-h-[44px] cursor-pointer px-5 text-xs font-semibold"
               >
                 Continue
               </button>
@@ -549,18 +640,15 @@ export function TerminalSim() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-sm text-[#ECEBF4]">
-                Select authorized engagement target{' '}
+                Select target{' '}
                 <span translate="no" className="text-[#C084FC]">
                   [1-3]
                 </span>
-                :
               </p>
-              <span className="text-xs text-[#A29DB8]">
-                Press 1, 2, or 3 — or click any row
-              </span>
+              <span className="text-xs text-[#A29DB8]">Press 1, 2, or 3</span>
             </div>
 
-            <div className="grid gap-2.5" role="group" aria-label="Simulation targets">
+            <div className="space-y-3" role="group" aria-label="Simulation targets">
               {TERMINAL_TARGETS.map((target, idx) => (
                 <button
                   key={target.id}
@@ -568,12 +656,12 @@ export function TerminalSim() {
                   type="button"
                   data-interactive="true"
                   onClick={() => handleSelectTarget(target)}
-                  className="group flex min-h-[52px] w-full cursor-pointer flex-col justify-between gap-1 border border-[#A855F7]/40 bg-[#08060F]/75 px-4 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 hover:border-[#F5ECFF] hover:bg-[#A855F7]/15 hover:shadow-[0_0_20px_rgba(168,85,247,0.3)] sm:flex-row sm:items-center"
+                  className="group flex min-h-14 w-full cursor-pointer flex-col justify-between gap-1 bg-[#08060F]/60 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#A855F7]/14 sm:flex-row sm:items-center"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-baseline gap-3">
                     <span
                       translate="no"
-                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center border border-[#A855F7]/55 bg-[#A855F7]/15 text-xs font-semibold text-[#F5ECFF] group-hover:border-[#F5ECFF]"
+                      className="shrink-0 text-xs font-semibold text-[#C084FC] group-hover:text-[#F5ECFF]"
                     >
                       [{target.key}]
                     </span>
@@ -586,56 +674,20 @@ export function TerminalSim() {
                   </div>
                   <span
                     translate="no"
-                    className="pl-10 text-xs tabular-nums text-[#C084FC]/85 sm:pl-0"
+                    className="pl-8 text-xs tabular-nums text-[#C084FC]/85 sm:pl-0"
                   >
                     {target.cidr}
                   </span>
                 </button>
               ))}
             </div>
-
-            {/* Optional direct numeric input for full CLI typing comfort */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const input = (e.currentTarget.elements.namedItem('targetKey') as HTMLInputElement)
-                  ?.value;
-                const found = TERMINAL_TARGETS.find((t) => t.key === input.trim());
-                if (found) handleSelectTarget(found);
-              }}
-              className="flex items-center gap-2 pt-1 text-xs text-[#A29DB8]"
-            >
-              <label htmlFor="zd-target-key" className="shrink-0">
-                Or type target index:
-              </label>
-              <input
-                id="zd-target-key"
-                name="targetKey"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={1}
-                placeholder="1–3…"
-                onChange={(e) => {
-                  const found = TERMINAL_TARGETS.find(
-                    (t) => t.key === e.target.value.trim(),
-                  );
-                  if (found) {
-                    e.target.value = '';
-                    handleSelectTarget(found);
-                  }
-                }}
-                className="min-h-[36px] w-16 border border-[#A855F7]/40 bg-[#08060F]/85 px-2.5 text-center text-[#F5ECFF] placeholder:text-[#A29DB8]/50 focus-visible:border-[#F5ECFF]"
-              />
-            </form>
           </div>
         )}
 
         {/* STEP 3: Linux [Y/n] Confirmation */}
         {stage === 'confirm' && (
-          <form onSubmit={handleConfirmSubmit} className="space-y-4">
-            <div className="border-l-2 border-[#A855F7] bg-[#08060F]/70 px-4 py-3 text-xs text-[#A29DB8]">
+          <form onSubmit={handleConfirmSubmit} className="space-y-5">
+            <div className="bg-[#08060F]/60 px-4 py-3 text-xs text-[#A29DB8]">
               {selectedTarget.telemetryLines.map((line, idx) => (
                 <div key={idx} className="py-0.5">
                   <span aria-hidden="true" className="mr-2 text-[#C084FC]">
@@ -651,7 +703,7 @@ export function TerminalSim() {
                 htmlFor="zd-confirm-input"
                 className="block text-sm text-[#ECEBF4]"
               >
-                Authorize red-team simulation on{' '}
+                Authorize simulation on{' '}
                 <strong className="zd-text-glow font-semibold text-[#F5ECFF]">
                   {selectedTarget.name}
                 </strong>
@@ -661,13 +713,16 @@ export function TerminalSim() {
                 </span>
               </label>
               <p className="text-xs text-[#A29DB8]">
-                Press Y + Enter, or Enter to confirm (n to abort).
+                Press Enter to confirm, or type n to abort.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex min-h-[44px] w-28 items-center border border-[#A855F7]/50 bg-[#08060F]/85 px-3 focus-within:border-[#F5ECFF] focus-within:ring-2 focus-within:ring-[#A855F7]/70">
-                <span aria-hidden="true" className="mr-2 text-[#A855F7]">
+              <div className="relative w-28">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#A855F7]"
+                >
                   &gt;
                 </span>
                 <input
@@ -680,8 +735,8 @@ export function TerminalSim() {
                   maxLength={3}
                   value={confirmInput}
                   onChange={(e) => setConfirmInput(e.target.value)}
-                  placeholder="Y…"
-                  className="w-full bg-transparent text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/60 focus:outline-none"
+                  placeholder="Y"
+                  className="min-h-[44px] w-full border-b border-[#A855F7]/40 bg-[#08060F]/60 py-2 pr-3 pl-8 text-sm text-[#F5ECFF] placeholder:text-[#A29DB8]/55 transition-colors duration-150 focus:border-[#F5ECFF]"
                 />
               </div>
 
@@ -689,7 +744,7 @@ export function TerminalSim() {
                 type="button"
                 data-interactive="true"
                 onClick={() => handleConfirmDecision('yes')}
-                className="zd-btn-primary min-h-[44px] cursor-pointer px-5 text-xs font-semibold tracking-wider"
+                className="zd-btn-primary min-h-[44px] cursor-pointer px-5 text-xs font-semibold"
               >
                 [ Y ] Confirm
               </button>
@@ -698,7 +753,7 @@ export function TerminalSim() {
                 type="button"
                 data-interactive="true"
                 onClick={() => handleConfirmDecision('no')}
-                className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs font-medium tracking-wider"
+                className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs font-medium"
               >
                 [ n ] Abort
               </button>
@@ -709,20 +764,20 @@ export function TerminalSim() {
         {/* STEP 4: Timing Lock Micro-Game */}
         {stage === 'timing' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 text-xs">
-                <span className="text-[#A29DB8]">TOKEN LOCK:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-3">
+                <span className="text-[#A29DB8]">Token lock:</span>
                 <ScrambleText
                   text={partialToken}
-                  trigger={`${hits}-${timingFlash}`}
+                  trigger={hits}
                   durationMs={420}
                   className="zd-core-glow font-semibold tracking-wider text-[#F5ECFF]"
                 />
               </div>
-              <div className="flex items-center gap-3 text-xs tabular-nums">
-                <span className="text-[#C084FC]">HITS: {hits}/2</span>
+              <div className="flex items-center gap-4 tabular-nums">
+                <span className="text-[#C084FC]">Hits: {hits}/2</span>
                 <span className="text-[#A29DB8]">
-                  MISSES: {misses}/{MAX_MISSES}
+                  Misses: {misses}/{MAX_MISSES}
                 </span>
               </div>
             </div>
@@ -735,21 +790,20 @@ export function TerminalSim() {
               data-timing-btn="true"
               aria-label="Timing Lock bar. Press Space, Enter, or click when the vertical needle is inside the glowing violet target window."
               onClick={handleTimingStrike}
-              className="flex min-h-[44px] w-full cursor-pointer items-center text-left focus-visible:outline-offset-0"
+              className="flex min-h-[44px] w-full cursor-pointer items-center text-left"
             >
               <div
                 ref={trackRef}
                 className={`zd-crt-bar relative h-5 w-full overflow-hidden transition-[border-color,box-shadow] duration-150 ${
                   timingFlash === 'full'
-                    ? 'border-[#F5ECFF] shadow-[0_0_28px_rgba(168,85,247,0.9)]'
+                    ? 'zd-crt-bar-full'
                     : timingFlash === 'hit'
-                      ? 'border-[#F5ECFF] shadow-[0_0_22px_rgba(192,132,252,0.8)]'
+                      ? 'zd-crt-bar-hit'
                       : timingFlash === 'miss'
                         ? 'border-[#A29DB8]/70'
                         : ''
                 }`}
               >
-                {/* Full-bar victory flood on Hit 2 */}
                 {timingFlash === 'full' ? (
                   <div
                     className="absolute inset-0"
@@ -759,19 +813,18 @@ export function TerminalSim() {
                     }}
                   />
                 ) : (
-                  /* Glowing Target Lock Window (22% -> 14%) */
+                  /* Instant visual + hitbox sync: zero width/left CSS transition */
                   <div
-                    className="absolute top-0 bottom-0 transition-[left,width] duration-200"
+                    className="absolute top-0 bottom-0"
                     style={{
                       left: `${windowStartPct}%`,
-                      width: `${currentWindowWidth}%`,
+                      width: `${windowWidthPct}%`,
                       background:
                         'linear-gradient(90deg, rgba(168,85,247,0.72) 0%, rgba(192,132,252,0.92) 50%, rgba(168,85,247,0.72) 100%)',
                       boxShadow:
                         '0 0 calc(16px * var(--glow)) rgba(168, 85, 247, 0.85)',
                     }}
                   >
-                    {/* Crisp bright side ticks */}
                     <span
                       aria-hidden="true"
                       className="absolute top-0 bottom-0 left-0 w-[2px] bg-[#F5ECFF]"
@@ -783,13 +836,11 @@ export function TerminalSim() {
                   </div>
                 )}
 
-                {/* Horizontal CRT scanlines passing over the track */}
                 <div
                   aria-hidden="true"
                   className="zd-crt-bar-scanlines pointer-events-none absolute inset-0"
                 />
 
-                {/* Razor-sharp 4px vertical white-hot needle animated via GPU transform */}
                 <div
                   ref={needleRef}
                   aria-hidden="true"
@@ -808,22 +859,22 @@ export function TerminalSim() {
                 {timingNote}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   data-interactive="true"
                   data-timing-btn="true"
                   onClick={handleTimingStrike}
-                  className="zd-btn-primary min-h-[44px] cursor-pointer px-4 text-xs font-semibold tracking-wider uppercase"
+                  className="zd-btn-primary min-h-[44px] cursor-pointer px-4 text-xs font-semibold"
                 >
-                  Lock Signal
+                  Lock signal
                 </button>
                 <button
                   type="button"
                   data-interactive="true"
                   data-skip-btn="true"
                   onClick={() => completeTimingLock('auto-skip')}
-                  className="zd-btn-ghost min-h-[44px] cursor-pointer px-3.5 text-xs text-[#A29DB8] hover:text-[#F5ECFF]"
+                  className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs text-[#A29DB8]"
                 >
                   Skip / auto-run
                 </button>
@@ -835,42 +886,33 @@ export function TerminalSim() {
         {/* STEP 5: Final Outcome Fork */}
         {stage === 'outcome' && (
           <div className="space-y-5">
-            {/* Status + Risk Bar */}
-            <div className="flex flex-col gap-4 border border-[#A855F7]/40 bg-[#08060F]/80 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
+            {/* Recessed summary strip (zero inner border box) */}
+            <div className="flex flex-col gap-4 bg-[#08060F]/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="space-y-2">
                 <div className="text-xs text-[#A29DB8]">
-                  Authorized by:{' '}
-                  <span translate="no" className="text-[#ECEBF4]">
-                    {operatorName}
-                  </span>{' '}
-                  // Target:{' '}
+                  Target:{' '}
                   <span className="text-[#ECEBF4]">{selectedTarget.name}</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-xs text-[#A29DB8]">STATUS:</span>
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                   <ScrambleText
                     text={patched ? 'HARDENED' : 'SIMULATED BREACH'}
                     trigger={statusFlipCount}
                     durationMs={520}
-                    className={`zd-core-glow inline-block border px-2.5 py-0.5 text-xs font-semibold tracking-wider ${
-                      patched
-                        ? 'border-[#F5ECFF]/80 bg-[#F5ECFF]/15 text-[#F5ECFF]'
-                        : 'border-[#A855F7] bg-[#A855F7]/20 text-[#F5ECFF]'
-                    }`}
+                    className="zd-core-glow text-sm font-semibold tracking-wider text-[#F5ECFF]"
                   />
                   <span
                     translate="no"
                     className="text-xs tabular-nums text-[#C084FC]"
                   >
-                    TOKEN: {selectedTarget.tokenTarget}
+                    Token: {selectedTarget.tokenTarget}
                   </span>
                 </div>
               </div>
 
-              {/* Risk Meter */}
+              {/* Exposure risk meter */}
               <div className="w-full sm:w-52">
                 <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
-                  <span className="text-[#A29DB8]">EXPOSURE RISK</span>
+                  <span className="text-[#A29DB8]">Exposure risk</span>
                   <span className="font-semibold text-[#F5ECFF]">{riskValue}%</span>
                 </div>
                 <div className="zd-crt-bar relative h-3 w-full overflow-hidden">
@@ -896,59 +938,61 @@ export function TerminalSim() {
                 ref={reportBtnRef}
                 type="button"
                 data-interactive="true"
+                aria-expanded={showReport}
                 onClick={handleToggleReport}
-                className="zd-btn-primary min-h-[44px] cursor-pointer px-4 text-xs font-semibold tracking-wider"
+                className="zd-btn-primary min-h-[44px] cursor-pointer px-4 text-xs font-semibold"
               >
-                [ report ]
+                {showReport ? '[ hide report ]' : '[ report ]'}
               </button>
               <button
                 type="button"
                 data-interactive="true"
                 disabled={patched}
                 onClick={handleApplyPatch}
-                className={`zd-btn-ghost min-h-[44px] px-4 text-xs font-medium tracking-wider ${
-                  patched ? 'cursor-default opacity-60' : 'cursor-pointer'
+                className={`zd-btn-ghost min-h-[44px] px-4 text-xs font-medium ${
+                  patched ? 'cursor-default opacity-55' : 'cursor-pointer'
                 }`}
               >
                 {patched ? '[ patched ]' : '[ patch ]'}
               </button>
               <button
+                ref={newTargetBtnRef}
                 type="button"
                 data-interactive="true"
                 onClick={handleNewTarget}
-                className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs font-medium tracking-wider"
+                className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs font-medium"
               >
                 [ new target ]
               </button>
             </div>
 
-            {/* Sanitized Technical Brief (shown on [ report ]) */}
+            {/* Inline Sanitized Technical Brief (hairline divider, no outer border box) */}
             {showReport && (
-              <div className="space-y-4 border border-[#A855F7]/45 bg-[#08060F]/90 p-4 text-xs leading-relaxed sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#A855F7]/25 pb-3">
+              <div className="space-y-5 border-t border-[#A855F7]/20 pt-5 text-xs leading-relaxed">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <div>
                     <div className="font-semibold text-[#F5ECFF]">
-                      SANITIZED BRIEF // {selectedTarget.name.toUpperCase()}
+                      Sanitized brief: {selectedTarget.name}
                     </div>
                     <div className="text-[#A29DB8]">
                       Authorized by: {operatorName}
                     </div>
                   </div>
-                  <div className="flex gap-3 tabular-nums text-[#C084FC]">
-                    <span>TTO: {selectedTarget.timeToObjective}</span>
-                    <span>SEV: {selectedTarget.severity.toUpperCase()}</span>
+                  <div className="flex flex-wrap gap-5 tabular-nums text-[#C084FC]">
+                    <span>Time to objective: {selectedTarget.timeToObjective}</span>
+                    <span>Severity: {selectedTarget.severity}</span>
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-5 sm:grid-cols-2">
                   <div>
-                    <div className="mb-1 text-[#C084FC]">Entry Vector</div>
+                    <div className="mb-1 text-[#C084FC]">Entry vector</div>
                     <p className="font-sans text-sm text-[#ECEBF4]">
                       {selectedTarget.entryVector}
                     </p>
                   </div>
                   <div>
-                    <div className="mb-1 text-[#C084FC]">Blast Radius</div>
+                    <div className="mb-1 text-[#C084FC]">Blast radius</div>
                     <p className="font-sans text-sm text-[#ECEBF4]">
                       {selectedTarget.blastRadius}
                     </p>
@@ -957,16 +1001,16 @@ export function TerminalSim() {
 
                 <div>
                   <div className="mb-2 text-[#C084FC]">
-                    Top 3 Remediation Controls {patched ? '(Applied & Verified)' : ''}
+                    Remediation controls {patched ? '(applied and verified)' : ''}
                   </div>
-                  <ol className="space-y-1.5 font-sans text-sm text-[#ECEBF4]">
+                  <ol className="space-y-2 font-sans text-sm text-[#ECEBF4]">
                     {selectedTarget.fixes.map((fix, idx) => (
-                      <li key={idx} className="flex items-start gap-2.5">
+                      <li key={idx} className="flex items-start gap-3">
                         <span
                           translate="no"
                           className="mt-0.5 font-mono text-xs text-[#C084FC]"
                         >
-                          {patched ? '[OK]' : `[${idx + 1}]`}
+                          {patched ? '✓' : `${idx + 1}.`}
                         </span>
                         <span>{fix}</span>
                       </li>

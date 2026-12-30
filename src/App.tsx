@@ -1,6 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { LidarSkyline } from './canvas/LidarSkyline';
-import { PerimeterFracture } from './canvas/PerimeterFracture';
+import {
+  PerimeterFracture,
+  type PerimeterFractureHandle,
+} from './canvas/PerimeterFracture';
 import { ProbeField } from './canvas/ProbeField';
 import { CaseDrawer } from './components/CaseDrawer';
 import { CrtBoot } from './components/CrtBoot';
@@ -15,10 +18,24 @@ import {
 } from './data/content';
 import { ScrambleText } from './utils/scramble';
 
+const NAV_ITEMS = [
+  { href: '#terminal', label: 'Terminal' },
+  { href: '#capabilities', label: 'Capabilities' },
+  { href: '#cases', label: 'Case files' },
+  { href: '#protocol', label: 'Protocol' },
+  { href: '#scope', label: 'Scope' },
+] as const;
+
 export function App() {
   const [bootSettled, setBootSettled] = useState(false);
   const [activeCase, setActiveCase] = useState<CaseFile | null>(null);
-  const [hoveredCaseId, setHoveredCaseId] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [caseScrambleTicks, setCaseScrambleTicks] = useState<
+    Record<string, number>
+  >({});
+
+  const fractureRef = useRef<PerimeterFractureHandle | null>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const handleBootSettled = useCallback(() => {
     setBootSettled(true);
@@ -27,6 +44,49 @@ export function App() {
   const handleCloseCase = useCallback(() => {
     setActiveCase(null);
   }, []);
+
+  const handleHeroClick = (e: MouseEvent<HTMLElement>) => {
+    if ((e.target as Element | null)?.closest('a, button')) return;
+    fractureRef.current?.triggerAt(e.clientX, e.clientY);
+  };
+
+  const triggerCaseScramble = (id: string) => {
+    setCaseScrambleTicks((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+  };
+
+  // Manage Esc dismiss and scroll lock for the opaque mobile navigation drawer
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    // Manage Esc dismiss, scroll lock, and auto-close when resizing to desktop (>= 768px)
+    const mq = window.matchMedia('(min-width: 768px)');
+    if (mq.matches) {
+      setMobileMenuOpen(false);
+      return;
+    }
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        setMobileMenuOpen(false);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        mobileMenuBtnRef.current?.focus();
+      }
+    };
+    mq.addEventListener('change', onMediaChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      mq.removeEventListener('change', onMediaChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   return (
     <div className="zd-hatch relative min-h-dvh bg-[#08060F] text-[#ECEBF4]">
@@ -44,7 +104,7 @@ export function App() {
       {/* Single static CRT scanline overlay — pointer-events none, zero blur */}
       <div
         aria-hidden="true"
-        className="zd-scanlines pointer-events-none fixed inset-0 z-30 opacity-65"
+        className="zd-scanlines pointer-events-none fixed inset-0 z-30 opacity-45"
       />
 
       {/* Tactical Reticle [ ┼ ] — fine-pointer desktop only, OS cursor remains visible */}
@@ -53,127 +113,133 @@ export function App() {
       {/* Non-skippable CRT Power-On Sequence (~1.05s) */}
       <CrtBoot onSettled={handleBootSettled} />
 
-      {/* Minimal Sticky Header (opaque dark fill, NO backdrop-filter blur) */}
-      <header className="sticky top-0 z-20 border-b border-[#A855F7]/30 bg-[#08060F]/94">
-        <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-4 px-5 sm:px-8">
+      {/* Quiet Single-Line Sticky Header (opaque dark fill, NO backdrop-filter) */}
+      <header className="sticky top-0 z-20 border-b border-[#A855F7]/18 bg-[#08060F]/95">
+        <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-6 px-5 sm:px-8">
           <a
             href="#top"
             translate="no"
-            className="flex min-h-[44px] items-center gap-2.5 font-mono text-sm font-semibold tracking-wider text-[#ECEBF4] transition-colors duration-150 hover:text-[#F5ECFF]"
+            className="zd-text-glow inline-flex min-h-[44px] items-center font-mono text-sm font-semibold tracking-wider text-[#ECEBF4] transition-colors duration-150 hover:text-[#F5ECFF]"
           >
-            <span
-              aria-hidden="true"
-              className="inline-flex h-6 w-6 items-center justify-center border border-[#A855F7]/75 bg-[#A855F7]/15 text-[11px] text-[#F5ECFF]"
-            >
-              ZD
-            </span>
-            <span className="zd-text-glow">Zero&nbsp;Day</span>
+            Zero&nbsp;Day
           </a>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-7 font-mono text-xs text-[#A29DB8] md:flex"
+            className="hidden items-center gap-8 text-sm text-[#A29DB8] md:flex"
           >
-            <a
-              href="#terminal"
-              className="py-2 transition-colors duration-150 hover:text-[#F5ECFF]"
-            >
-              Terminal
-            </a>
-            <a
-              href="#capabilities"
-              className="py-2 transition-colors duration-150 hover:text-[#F5ECFF]"
-            >
-              Capabilities
-            </a>
-            <a
-              href="#cases"
-              className="py-2 transition-colors duration-150 hover:text-[#F5ECFF]"
-            >
-              Cases
-            </a>
-            <a
-              href="#protocol"
-              className="py-2 transition-colors duration-150 hover:text-[#F5ECFF]"
-            >
-              Protocol
-            </a>
+            {NAV_ITEMS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="py-2 transition-colors duration-150 hover:text-[#F5ECFF]"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
-          <a
-            href="#terminal"
-            className="zd-btn-primary inline-flex min-h-[40px] items-center px-4 font-mono text-xs font-semibold tracking-wider uppercase"
+          {/* Animated 2-bar mobile menu button */}
+          <button
+            ref={mobileMenuBtnRef}
+            type="button"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className="relative -mr-3 flex h-11 w-11 cursor-pointer items-center justify-center md:hidden"
           >
-            Run Sim
-          </a>
+            <span
+              aria-hidden="true"
+              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-150 ease-out ${
+                mobileMenuOpen ? 'translate-y-0 rotate-45' : '-translate-y-1.5'
+              }`}
+            />
+            <span
+              aria-hidden="true"
+              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-150 ease-out ${
+                mobileMenuOpen ? 'translate-y-0 -rotate-45' : 'translate-y-1.5'
+              }`}
+            />
+          </button>
         </div>
       </header>
 
+      {/* Opaque Full-Height Mobile Navigation Drawer (zero backdrop-filter) */}
+      {mobileMenuOpen && (
+        <nav
+          id="mobile-nav-drawer"
+          aria-label="Mobile navigation"
+          className="fixed inset-x-0 top-16 bottom-0 z-20 flex flex-col bg-[#08060F] px-5 py-8 sm:px-8 md:hidden"
+        >
+          <ul className="flex flex-col divide-y divide-[#A855F7]/18 border-t border-b border-[#A855F7]/18">
+            {NAV_ITEMS.map((item) => (
+              <li key={item.href}>
+                <a
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex min-h-14 items-center text-xl font-medium text-[#ECEBF4] transition-colors duration-150 hover:text-[#F5ECFF]"
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+
       {/* Main Content */}
       <main id="main-content" className="relative z-10">
-        {/* HERO SECTION */}
+        {/* HERO SECTION — Full-bleed atmospheric Perimeter Fracture stage */}
         <section
           id="top"
-          className="mx-auto max-w-[1180px] px-5 pt-14 pb-20 sm:px-8 sm:pt-20 sm:pb-24 lg:pt-24"
+          onClick={handleHeroClick}
+          className="relative flex min-h-[600px] items-center overflow-hidden lg:min-h-[82dvh] lg:max-h-[860px]"
         >
-          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-            {/* Left Copy Column */}
-            <div className="space-y-6 lg:col-span-6">
-              {/* Restrained Scramble Usage #1: Hero boot status line */}
-              <div className="inline-flex items-center gap-2.5 border border-[#A855F7]/45 bg-[#0E0A1C]/90 px-3 py-1.5 font-mono text-xs text-[#C084FC]">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full bg-[#F5ECFF] shadow-[0_0_8px_rgba(168,85,247,0.95)]"
-                />
+          <PerimeterFracture ref={fractureRef} />
+
+          <div className="relative z-10 mx-auto w-full max-w-[1180px] px-5 py-20 sm:px-8 lg:py-24">
+            <div className="max-w-[540px] space-y-6">
+              {/* Restrained Scramble Usage #1: Bare mono boot line */}
+              <div className="font-mono text-xs tracking-[0.16em] text-[#C084FC]">
                 <ScrambleText
-                  text={
-                    bootSettled
-                      ? 'SIGNAL_LOCKED // ZERO_DAY'
-                      : 'BOOTING // SIGNAL'
-                  }
+                  text={bootSettled ? 'SIGNAL LOCKED' : 'CALIBRATING'}
                   trigger={bootSettled}
-                  durationMs={620}
-                  className="zd-text-glow tracking-wider text-[#F5ECFF]"
+                  durationMs={580}
+                  className="zd-text-glow text-[#F5ECFF]"
                 />
               </div>
 
               <div className="space-y-4">
                 <h1
                   translate="no"
-                  className="text-balance text-5xl font-bold tracking-[-0.03em] text-[#ECEBF4] sm:text-6xl lg:text-[68px] lg:leading-[1.02]"
+                  className="text-balance text-5xl font-bold tracking-[-0.03em] text-[#ECEBF4] sm:text-6xl lg:text-[74px] lg:leading-[1.0]"
                 >
                   ZERO DAY
                 </h1>
                 <p className="text-pretty text-2xl font-medium tracking-tight text-[#C084FC] sm:text-[28px] sm:leading-snug">
                   We break in before they do.
                 </p>
-                <p className="max-w-[54ch] text-base leading-relaxed text-[#A29DB8] sm:text-lg">
-                  Authorized offensive security for banks, global commerce, and
-                  critical logistics. We breach live production paths under strict
-                  rules of engagement, then hand your engineers the exact blueprint
-                  to seal every entry point.
+                <p className="max-w-[46ch] text-base leading-relaxed text-[#A29DB8] sm:text-lg">
+                  Authorized offensive security for financial and infrastructure
+                  teams, paired with verified engineering remediation.
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+              <div className="flex flex-wrap items-center gap-6 pt-3">
                 <a
                   href="#terminal"
-                  className="zd-btn-primary inline-flex min-h-[46px] items-center justify-center px-6 font-mono text-xs font-semibold tracking-wider uppercase"
+                  className="zd-btn-primary inline-flex min-h-[44px] items-center justify-center px-6 font-mono text-xs font-semibold"
                 >
-                  Launch Sim
+                  Launch simulation
                 </a>
                 <a
                   href="#cases"
-                  className="zd-btn-ghost inline-flex min-h-[46px] items-center justify-center px-6 font-mono text-xs font-medium tracking-wider uppercase"
+                  className="inline-flex min-h-[44px] items-center font-mono text-xs text-[#ECEBF4] underline decoration-[#A855F7]/70 underline-offset-8 transition-colors duration-150 hover:text-[#F5ECFF] hover:decoration-[#F5ECFF]"
                 >
-                  Case Files
+                  Read case files
                 </a>
               </div>
-            </div>
-
-            {/* Right Canvas Column: #3 Perimeter Fracture */}
-            <div className="lg:col-span-6">
-              <PerimeterFracture />
             </div>
           </div>
         </section>
@@ -181,258 +247,220 @@ export function App() {
         {/* INTERACTIVE TERMINAL SECTION */}
         <section
           id="terminal"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-14 sm:px-8 sm:py-20"
+          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
         >
-          <div className="mb-8 max-w-[64ch] space-y-2.5">
-            <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
-              Run a Red Team Simulation
-            </h2>
-            <p className="text-base leading-relaxed text-[#A29DB8]">
-              Step through an authorized breach path from operator sign-in to
-              verified remediation. Use your keyboard or click every control.
-            </p>
-          </div>
+          <h2 className="mb-8 text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
+            Interactive simulation
+          </h2>
 
           <TerminalSim />
         </section>
 
-        {/* CAPABILITIES SECTION (4 glowing-border cards, 2x2 asymmetric grid) */}
+        {/* CAPABILITIES SECTION — Asymmetric 4/8 sticky-rail, unboxed hairline rows */}
         <section
           id="capabilities"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-14 sm:px-8 sm:py-20"
+          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
         >
-          <div className="mb-10 max-w-[64ch] space-y-2.5">
-            <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
-              Offensive Capabilities
-            </h2>
-            <p className="text-base leading-relaxed text-[#A29DB8]">
-              Every engagement focuses on chained, real-world adversary paths rather
-              than automated vulnerability checklists.
-            </p>
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-12">
-            {CAPABILITIES.map((cap) => (
-              <article
-                key={cap.id}
-                data-interactive="true"
-                className={`zd-card zd-card-interactive flex flex-col justify-between p-6 sm:p-7 ${
-                  cap.spanWide ? 'md:col-span-7' : 'md:col-span-5'
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="font-mono text-xs text-[#C084FC]">{cap.tag}</div>
-                  <h3 className="text-xl font-semibold tracking-tight text-[#ECEBF4]">
-                    {cap.title}
-                  </h3>
-                  <p className="max-w-[58ch] text-sm leading-relaxed text-[#A29DB8] sm:text-[15px]">
-                    {cap.summary}
-                  </p>
-                </div>
-
-                <div className="mt-6 border-t border-[#A855F7]/25 pt-4 font-mono text-xs text-[#ECEBF4]/85">
-                  <span className="text-[#C084FC]">Output: </span>
-                  {cap.deliverable}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* SANITIZED CASE FILES SECTION */}
-        <section
-          id="cases"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-14 sm:px-8 sm:py-20"
-        >
-          <div className="mb-10 max-w-[64ch] space-y-2.5">
-            <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
-              Sanitized Case Files
-            </h2>
-            <p className="text-base leading-relaxed text-[#A29DB8]">
-              Representative breach dossiers across clearing banks, high-volume
-              commerce, and continental freight networks. Select a file to inspect
-              the full attack chain and verified fixes.
-            </p>
-          </div>
-
-          <div className="grid gap-5 lg:grid-cols-3">
-            {CASE_FILES.map((file) => {
-              const isHovered = hoveredCaseId === file.id;
-              return (
-                <button
-                  key={file.id}
-                  type="button"
-                  data-interactive="true"
-                  onClick={() => setActiveCase(file)}
-                  onMouseEnter={() => setHoveredCaseId(file.id)}
-                  onMouseLeave={() => setHoveredCaseId(null)}
-                  onFocus={() => setHoveredCaseId(file.id)}
-                  onBlur={() => setHoveredCaseId(null)}
-                  className="zd-card zd-card-interactive group flex h-full cursor-pointer flex-col justify-between p-6 text-left"
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                      <span translate="no" className="text-[#A29DB8]">
-                        {file.code}
-                      </span>
-                      {/* Restrained Scramble Usage #3: Case dossier status badge */}
-                      <ScrambleText
-                        text={file.status}
-                        trigger={isHovered ? `${file.id}-on` : `${file.id}-off`}
-                        durationMs={380}
-                        className="zd-text-glow border border-[#A855F7]/55 bg-[#A855F7]/15 px-2 py-0.5 text-[11px] font-semibold tracking-wider text-[#F5ECFF]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="font-mono text-xs text-[#C084FC]">
-                        {file.sector}
-                      </div>
-                      <h3 className="text-lg font-semibold tracking-tight text-[#ECEBF4] group-hover:text-[#F5ECFF]">
-                        {file.title}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-[#A29DB8]">
-                        {file.summary}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 space-y-3 border-t border-[#A855F7]/25 pt-4 font-mono text-xs">
-                    <div className="flex items-center justify-between tabular-nums">
-                      <span className="text-[#A29DB8]">Time to objective</span>
-                      <span className="font-semibold text-[#ECEBF4]">
-                        {file.timeToObjective}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#A29DB8]">Exposed path</span>
-                      <span className="text-[#C084FC]">{file.exposedAssets}</span>
-                    </div>
-                    <div className="pt-1 text-[#F5ECFF] underline-offset-4 group-hover:underline">
-                      Open Dossier
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ENGAGEMENT PROTOCOL SECTION (01 / 02 / 03 strictly for this sequence) */}
-        <section
-          id="protocol"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-14 sm:px-8 sm:py-20"
-        >
-          <div className="mb-10 max-w-[64ch] space-y-2.5">
-            <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
-              Engagement Protocol
-            </h2>
-            <p className="text-base leading-relaxed text-[#A29DB8]">
-              Three tight phases built for speed, zero production disruption, and
-              provable risk closure.
-            </p>
-          </div>
-
-          <ol className="grid gap-5 md:grid-cols-3">
-            {PROTOCOL_STEPS.map((step) => (
-              <li
-                key={step.number}
-                className="zd-card relative flex flex-col justify-between p-6"
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between font-mono text-xs">
-                    <span
-                      translate="no"
-                      className="zd-core-glow text-lg font-bold tabular-nums text-[#F5ECFF]"
-                    >
-                      {step.number}
-                    </span>
-                    <span className="tabular-nums text-[#C084FC]">
-                      {step.window}
-                    </span>
-                  </div>
-                  <h3 className="text-xl font-semibold tracking-tight text-[#ECEBF4]">
-                    {step.title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-[#A29DB8]">
-                    {step.description}
-                  </p>
-                </div>
-
-                <div className="mt-6 border-t border-[#A855F7]/25 pt-3.5 font-mono text-xs text-[#ECEBF4]/85">
-                  {step.artifact}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {/* CONTACT / SCOPE REQUEST SECTION */}
-        <section
-          id="scope"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 pt-14 pb-16 sm:px-8 sm:pt-20 sm:pb-24"
-        >
-          <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
-            <div className="space-y-4 lg:col-span-5">
-              <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
-                Request Engagement Scope
-              </h2>
-              <p className="max-w-[46ch] text-base leading-relaxed text-[#A29DB8]">
-                Define your target perimeter, critical systems, and readiness goals.
-                We reply with a scoped rules-of-engagement brief and fixed testing
-                window.
-              </p>
-              <div className="border-l-2 border-[#A855F7]/65 pl-4 font-mono text-xs leading-relaxed text-[#A29DB8]">
-                Concept portfolio project — Zero&nbsp;Day is a fictional security
-                firm. No messages are transmitted from this site.
+          <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
+            <div className="lg:col-span-4">
+              <div className="lg:sticky lg:top-28">
+                <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
+                  Capabilities
+                </h2>
               </div>
             </div>
 
-            <div className="lg:col-span-7">
-              <ScopeForm />
+            <div className="divide-y divide-[#A855F7]/20 border-t border-b border-[#A855F7]/20 lg:col-span-8">
+              {CAPABILITIES.map((cap) => (
+                <article key={cap.id} className="space-y-3 py-8">
+                  <h3 className="text-xl font-semibold tracking-tight text-[#ECEBF4]">
+                    {cap.title}
+                  </h3>
+                  <p className="max-w-[60ch] text-base leading-relaxed text-[#A29DB8]">
+                    {cap.summary}
+                  </p>
+                  <p className="pt-1 text-sm text-[#ECEBF4]/80">
+                    <span className="font-medium text-[#C084FC]">Deliverable: </span>
+                    {cap.deliverable}
+                  </p>
+                </article>
+              ))}
             </div>
           </div>
         </section>
+
+        {/* CASE FILES SECTION — Declassified Operations Ledger */}
+        <section
+          id="cases"
+          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
+        >
+          <h2 className="mb-10 text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
+            Case files
+          </h2>
+
+          <div className="divide-y divide-[#A855F7]/20 border-t border-b border-[#A855F7]/20">
+            {CASE_FILES.map((file) => (
+              <button
+                key={file.id}
+                type="button"
+                data-interactive="true"
+                onClick={() => setActiveCase(file)}
+                onMouseEnter={() => triggerCaseScramble(file.id)}
+                onFocus={() => triggerCaseScramble(file.id)}
+                className="group -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-1 gap-3 px-2 py-6 text-left transition-colors duration-150 hover:bg-[#A855F7]/[0.06] sm:-mx-4 sm:w-[calc(100%+2rem)] sm:px-4 lg:grid-cols-12 lg:items-center lg:gap-4"
+              >
+                <span
+                  translate="no"
+                  className="font-mono text-xs tabular-nums text-[#A29DB8] lg:col-span-2"
+                >
+                  {file.code}
+                </span>
+
+                <div className="space-y-0.5 lg:col-span-5">
+                  <div className="text-lg font-semibold tracking-tight text-[#ECEBF4] transition-colors duration-150 group-hover:text-[#F5ECFF]">
+                    {file.title}
+                  </div>
+                  <div className="text-sm text-[#A29DB8]">{file.sector}</div>
+                </div>
+
+                {/* Restrained Scramble Usage #3: Hover-enter-only status scramble */}
+                <div className="font-mono text-xs lg:col-span-2">
+                  <ScrambleText
+                    text={file.status}
+                    trigger={caseScrambleTicks[file.id] ?? 0}
+                    skipInitial
+                    durationMs={360}
+                    className="zd-text-glow font-semibold tracking-wider text-[#F5ECFF]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4 font-mono text-xs lg:col-span-3 lg:justify-end lg:gap-6">
+                  <span className="tabular-nums text-[#ECEBF4]">
+                    {file.timeToObjective}
+                  </span>
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                    className="h-4 w-4 shrink-0 text-[#C084FC] transition-transform duration-150 ease-out group-hover:translate-x-1 group-hover:text-[#F5ECFF]"
+                  >
+                    <path
+                      d="M6 3.5L10.5 8L6 12.5"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="square"
+                    />
+                  </svg>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* PROTOCOL SECTION — Open Signal Rail (zero boxes) */}
+        <section
+          id="protocol"
+          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
+        >
+          <h2 className="mb-12 text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
+            Protocol
+          </h2>
+
+          <div className="relative">
+            {/* Desktop continuous horizontal hairline axis */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-[3.5px] right-0 left-0 hidden h-px bg-[#A855F7]/35 md:block"
+            />
+            {/* Mobile continuous vertical hairline axis */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-3 bottom-3 left-[3.5px] w-px bg-[#A855F7]/35 md:hidden"
+            />
+
+            <ol className="grid gap-10 md:grid-cols-3 md:gap-10">
+              {PROTOCOL_STEPS.map((step) => (
+                <li
+                  key={step.number}
+                  className="relative pl-8 md:pt-8 md:pl-0"
+                >
+                  {/* Crisp square phosphor node on the continuous signal rail */}
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-[11px] left-0 h-2 w-2 rounded-none bg-[#F5ECFF] md:top-0"
+                    style={{
+                      boxShadow:
+                        '0 0 calc(10px * var(--glow)) rgba(245, 236, 255, 0.9), 0 0 calc(20px * var(--glow)) rgba(168, 85, 247, 0.85)',
+                    }}
+                  />
+
+                  <div className="space-y-3">
+                    <div className="flex items-baseline gap-4">
+                      <span
+                        translate="no"
+                        className="zd-core-glow font-mono text-3xl font-semibold leading-none tabular-nums text-[#F5ECFF] sm:text-4xl"
+                      >
+                        {step.number}
+                      </span>
+                      <span className="font-mono text-xs tabular-nums text-[#C084FC]">
+                        {step.window}
+                      </span>
+                    </div>
+
+                    <h3 className="text-xl font-semibold tracking-tight text-[#ECEBF4]">
+                      {step.title}
+                    </h3>
+
+                    <p className="max-w-[34ch] text-sm leading-relaxed text-[#A29DB8]">
+                      {step.description}
+                    </p>
+
+                    <p className="pt-1 text-sm text-[#ECEBF4]/80">
+                      {step.artifact}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* SCOPE REQUEST SECTION — Flows seamlessly into footer LidarSkyline with zero border-t seam */}
+        <section
+          id="scope"
+          className="zd-anchor mx-auto max-w-[1180px] px-5 pt-16 pb-10 sm:px-8 sm:pt-24 sm:pb-12"
+        >
+          <h2 className="mb-10 text-balance text-3xl font-semibold tracking-tight text-[#ECEBF4] sm:text-4xl">
+            Request scope
+          </h2>
+
+          <ScopeForm />
+        </section>
       </main>
 
-      {/* FOOTER: Full-Bleed #4 Lidar Sweep Skyline */}
-      <footer className="relative z-10 border-t border-[#A855F7]/35 bg-[#08060F]/95">
+      {/* FOOTER: Full-Bleed #4 Lidar Sweep Skyline (zero top border seam) */}
+      <footer className="relative z-10">
         <LidarSkyline />
 
-        <div className="border-t border-[#A855F7]/20">
+        <div className="border-t border-[#A855F7]/18 bg-[#08060F]">
           <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-6 font-mono text-xs text-[#A29DB8] sm:flex-row sm:items-center sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span translate="no" className="font-semibold text-[#ECEBF4]">
                 Zero&nbsp;Day
               </span>
-              <span>Concept portfolio project — fictional ethical-hacking firm.</span>
+              <span>Fictional ethical hacking portfolio concept.</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-5">
-              <a
-                href="#terminal"
-                className="transition-colors duration-150 hover:text-[#F5ECFF]"
-              >
-                Terminal
-              </a>
-              <a
-                href="#capabilities"
-                className="transition-colors duration-150 hover:text-[#F5ECFF]"
-              >
-                Capabilities
-              </a>
-              <a
-                href="#cases"
-                className="transition-colors duration-150 hover:text-[#F5ECFF]"
-              >
-                Cases
-              </a>
-              <a
-                href="#scope"
-                className="transition-colors duration-150 hover:text-[#F5ECFF]"
-              >
-                Scope
-              </a>
+              {NAV_ITEMS.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className="transition-colors duration-150 hover:text-[#F5ECFF]"
+                >
+                  {item.label}
+                </a>
+              ))}
               <span translate="no" className="tabular-nums text-[#A29DB8]/75">
                 © 2026 Zero&nbsp;Day
               </span>
@@ -446,4 +474,5 @@ export function App() {
     </div>
   );
 }
+
 export default App;

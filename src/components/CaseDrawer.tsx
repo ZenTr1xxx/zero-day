@@ -8,7 +8,7 @@ interface CaseDrawerProps {
 }
 
 /**
- * Accessible sanitized case-file dossier drawer.
+ * Accessible sanitized case-file dossier slide-over sheet.
  * Focus-trapped, Esc-dismissible, overscroll-contained, zero backdrop-filter blur.
  */
 export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
@@ -60,7 +60,7 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#08060F]/88"
+      className="fixed inset-0 z-50 flex justify-end bg-[#08060F]/86"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -70,16 +70,15 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="zd-case-drawer-title"
-        className="zd-card relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain border-y-0 border-r-0 p-6 sm:p-8"
+        className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain border-l border-[#A855F7]/35 bg-[#0E0A1C] p-6 sm:p-8"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#A855F7]/30 pb-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs">
+        <div className="flex items-start justify-between gap-4 border-b border-[#A855F7]/20 pb-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
               <span translate="no" className="text-[#C084FC]">
                 {caseFile.code}
               </span>
-              <span className="text-[#A29DB8]">/</span>
               <span className="text-[#A29DB8]">{caseFile.sector}</span>
             </div>
             <h3
@@ -97,35 +96,35 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
             data-interactive="true"
             onClick={onClose}
             aria-label="Close case dossier"
-            className="zd-btn-ghost flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center font-mono text-sm"
+            className="zd-btn-ghost flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center font-mono text-base"
           >
             <span aria-hidden="true">×</span>
           </button>
         </div>
 
-        {/* Scrambled Metric Strip (restrained usage #3) */}
-        <div className="my-5 grid grid-cols-3 gap-3 border border-[#A855F7]/30 bg-[#08060F]/85 p-3.5 font-mono text-xs">
-          <div>
+        {/* Recessed Metric Band (zero nested borders) */}
+        <div className="my-6 grid grid-cols-3 gap-4 bg-[#08060F]/65 p-4 font-mono text-xs">
+          <div className="flex flex-col justify-between">
             <div className="text-[#A29DB8]">Status</div>
             <ScrambleText
               text={caseFile.status}
               trigger={caseFile.id}
               durationMs={460}
-              className="zd-core-glow mt-1 inline-block font-semibold text-[#F5ECFF]"
+              className="zd-core-glow mt-2 inline-block font-semibold text-[#F5ECFF]"
             />
           </div>
-          <div>
-            <div className="text-[#A29DB8]">Time to Obj.</div>
+          <div className="flex flex-col justify-between">
+            <div className="text-[#A29DB8]">Time to objective</div>
             <ScrambleText
               text={caseFile.timeToObjective}
               trigger={caseFile.id}
               durationMs={460}
-              className="mt-1 inline-block font-semibold tabular-nums text-[#ECEBF4]"
+              className="mt-2 inline-block font-semibold tabular-nums text-[#ECEBF4]"
             />
           </div>
-          <div>
+          <div className="flex flex-col justify-between">
             <div className="text-[#A29DB8]">Severity</div>
-            <div className="mt-1 font-semibold text-[#C084FC]">
+            <div className="mt-2 font-semibold text-[#C084FC]">
               {caseFile.severity}
             </div>
           </div>
@@ -134,25 +133,22 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
         {/* Body */}
         <div className="space-y-6 text-sm leading-relaxed text-[#ECEBF4]">
           <div>
-            <h4 className="mb-2 font-mono text-xs text-[#C084FC]">
-              Engagement Summary
+            <h4 className="mb-2 text-sm font-semibold text-[#ECEBF4]">
+              Engagement summary
             </h4>
             <p className="max-w-[65ch] text-[#ECEBF4]/90">{caseFile.summary}</p>
           </div>
 
           <div>
-            <h4 className="mb-2.5 font-mono text-xs text-[#C084FC]">
-              Simulated Attack Chain
+            <h4 className="mb-3 text-sm font-semibold text-[#ECEBF4]">
+              Simulated attack chain
             </h4>
-            <ol className="space-y-2.5">
+            <ol className="space-y-3">
               {caseFile.attackChain.map((step, i) => (
-                <li
-                  key={i}
-                  className="flex gap-3 border-l border-[#A855F7]/45 pl-3.5 text-[#ECEBF4]/90"
-                >
+                <li key={i} className="flex gap-3 text-[#ECEBF4]/90">
                   <span
                     translate="no"
-                    className="font-mono text-xs tabular-nums text-[#C084FC]"
+                    className="mt-0.5 shrink-0 font-mono text-xs tabular-nums text-[#C084FC]"
                   >
                     {i + 1}.
                   </span>
@@ -162,25 +158,25 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
             </ol>
           </div>
 
-          <div className="border border-[#A855F7]/30 bg-[#08060F]/75 p-4">
-            <h4 className="mb-1.5 font-mono text-xs text-[#C084FC]">
-              Potential Business Impact
+          <div className="bg-[#08060F]/65 p-4">
+            <h4 className="mb-2 text-sm font-semibold text-[#ECEBF4]">
+              Business impact
             </h4>
             <p className="text-[#ECEBF4]/90">{caseFile.impact}</p>
           </div>
 
           <div>
-            <h4 className="mb-2.5 font-mono text-xs text-[#C084FC]">
-              Verified Remediation Checklist
+            <h4 className="mb-3 text-sm font-semibold text-[#ECEBF4]">
+              Verified remediation
             </h4>
             <ul className="space-y-2">
               {caseFile.remediationChecklist.map((item, i) => (
-                <li key={i} className="flex items-start gap-2.5 text-[#ECEBF4]/90">
+                <li key={i} className="flex items-start gap-3 text-[#ECEBF4]/90">
                   <span
                     aria-hidden="true"
                     className="mt-0.5 font-mono text-xs text-[#F5ECFF]"
                   >
-                    [✓]
+                    ✓
                   </span>
                   <span>{item}</span>
                 </li>
@@ -189,17 +185,17 @@ export function CaseDrawer({ caseFile, onClose }: CaseDrawerProps) {
           </div>
         </div>
 
-        <div className="mt-8 flex items-center justify-between border-t border-[#A855F7]/25 pt-5">
+        <div className="mt-8 flex items-center justify-between gap-4 border-t border-[#A855F7]/20 pt-5">
           <span className="font-mono text-xs text-[#A29DB8]">
-            Sanitized portfolio simulation dossier
+            Sanitized portfolio dossier
           </span>
           <button
             type="button"
             data-interactive="true"
             onClick={onClose}
-            className="zd-btn-primary min-h-[44px] cursor-pointer px-5 font-mono text-xs font-semibold tracking-wider uppercase"
+            className="zd-btn-ghost min-h-[44px] cursor-pointer px-5 font-mono text-xs font-medium tracking-wider"
           >
-            Close Dossier
+            Close dossier
           </button>
         </div>
       </div>

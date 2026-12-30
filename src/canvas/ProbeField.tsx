@@ -26,38 +26,52 @@ export function ProbeField() {
     if (!ctx) return;
 
     const reduced = prefersReducedMotion();
+    const font = '500 12px "JetBrains Mono", ui-monospace, monospace';
 
-    // Pre-bake 3 brightness tiers once offscreen — zero shadowBlur in rAF
-    const font = '500 13px "JetBrains Mono", ui-monospace, monospace';
-    const dimSprites: BakedSprite[] = bakeGlyphTier(
-      GLYPHS,
-      font,
-      'rgba(162, 157, 184, 0.24)',
-      undefined,
-      28,
-    );
-    const violetSprites: BakedSprite[] = bakeGlyphTier(
-      GLYPHS,
-      font,
-      'rgba(192, 132, 252, 0.82)',
-      'rgba(168, 85, 247, 0.16)',
-      28,
-    );
-    const hotSprites: BakedSprite[] = bakeGlyphTier(
-      GLYPHS,
-      font,
-      'rgba(245, 236, 255, 0.96)',
-      'rgba(168, 85, 247, 0.32)',
-      28,
-    );
+    let dimSprites: BakedSprite[] = [];
+    let violetSprites: BakedSprite[] = [];
+    let hotSprites: BakedSprite[] = [];
+    let spriteScale = 0;
+
+    const rebuildSprites = (scale: number) => {
+      spriteScale = scale;
+      dimSprites = bakeGlyphTier(
+        GLYPHS,
+        font,
+        'rgba(162, 157, 184, 0.14)',
+        undefined,
+        26,
+        scale,
+      );
+      violetSprites = bakeGlyphTier(
+        GLYPHS,
+        font,
+        'rgba(192, 132, 252, 0.44)',
+        undefined,
+        26,
+        scale,
+      );
+      hotSprites = bakeGlyphTier(
+        GLYPHS,
+        font,
+        'rgba(245, 236, 255, 0.64)',
+        'rgba(168, 85, 247, 0.10)',
+        26,
+        scale,
+      );
+    };
 
     let width = 0;
     let height = 0;
-    let dpr = 1;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     let nodes: GridNode[] = [];
+    let elapsedSec = reduced ? 2.4 : 0;
+    let disposed = false;
+
+    rebuildSprites(dpr);
 
     const buildGrid = (w: number, h: number) => {
-      const spacing = w < 640 ? 52 : 46;
+      const spacing = w < 640 ? 64 : 58;
       const cols = Math.ceil(w / spacing) + 1;
       const rows = Math.ceil(h / spacing) + 1;
       const offsetX = (w - (cols - 1) * spacing) * 0.5;
@@ -66,10 +80,9 @@ export function ProbeField() {
       const list: GridNode[] = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          // Deterministic hash per grid cell so glyphs stay stable across resizes
           const hash = ((c * 73856093) ^ (r * 19349663)) >>> 0;
-          // Sparse feel: keep ~72% of cells populated
-          if (hash % 100 < 28) continue;
+          // Sparse feel: keep ~55% of cells populated
+          if (hash % 100 < 45) continue;
           const glyphIndex = hash % GLYPHS.length;
           list.push({
             x: offsetX + c * spacing,
@@ -83,19 +96,33 @@ export function ProbeField() {
     };
 
     const resize = (w: number, h: number) => {
-      width = Math.max(1, Math.floor(w));
-      height = Math.max(1, Math.floor(h));
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const nextW = Math.max(1, Math.floor(w));
+      const nextH = Math.max(1, Math.floor(h));
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (
+        Math.abs(nextW - width) < 2 &&
+        Math.abs(nextH - height) < 2 &&
+        nextDpr === dpr
+      ) {
+        return;
+      }
+      width = nextW;
+      height = nextH;
+      dpr = nextDpr;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (spriteScale !== dpr) {
+        rebuildSprites(dpr);
+      }
       buildGrid(width, height);
     };
 
     const drawFrame = (tSec: number) => {
+      if (width <= 0 || height <= 0) return;
       ctx.clearRect(0, 0, width, height);
 
-      // 3 invisible drifting focal circles following smooth Lissajous / orbital curves
+      // 3 invisible drifting focal circles following smooth Lissajous curves
       const minDim = Math.min(width, height);
       const r1 = Math.max(150, minDim * 0.26);
       const r2 = Math.max(130, minDim * 0.22);
@@ -130,9 +157,8 @@ export function ProbeField() {
           if (distSq < f.rSq && distSq > 0.01) {
             const dist = Math.sqrt(distSq);
             const norm = 1 - dist / f.r;
-            // Smoothstep curve for organic displacement & illumination
             const smooth = norm * norm * (3 - 2 * norm);
-            const pushMag = smooth * 13;
+            const pushMag = smooth * 11;
             pushX += (dx / dist) * pushMag;
             pushY += (dy / dist) * pushMag;
             energy += smooth;
@@ -145,16 +171,16 @@ export function ProbeField() {
 
         if (clamped < 0.08) {
           const s = dimSprites[n.glyphIndex];
-          ctx.globalAlpha = 0.72 + 0.18 * Math.sin(tSec * 0.6 + n.phase);
-          ctx.drawImage(s.canvas, px - s.half, py - s.half);
+          ctx.globalAlpha = 0.56 + 0.12 * Math.sin(tSec * 0.6 + n.phase);
+          ctx.drawImage(s.canvas, px - s.half, py - s.half, s.cssSize, s.cssSize);
         } else if (clamped < 0.58) {
           const s = violetSprites[n.glyphIndex];
-          ctx.globalAlpha = 0.3 + clamped * 0.95;
-          ctx.drawImage(s.canvas, px - s.half, py - s.half);
+          ctx.globalAlpha = Math.min(0.72, 0.34 + clamped * 0.62);
+          ctx.drawImage(s.canvas, px - s.half, py - s.half, s.cssSize, s.cssSize);
         } else {
           const s = hotSprites[n.glyphIndex];
-          ctx.globalAlpha = Math.min(1, 0.55 + clamped * 0.45);
-          ctx.drawImage(s.canvas, px - s.half, py - s.half);
+          ctx.globalAlpha = Math.min(0.72, 0.52 + clamped * 0.17);
+          ctx.drawImage(s.canvas, px - s.half, py - s.half, s.cssSize, s.cssSize);
         }
       }
 
@@ -162,21 +188,25 @@ export function ProbeField() {
     };
 
     let rafId = 0;
-    let startTime = performance.now();
+    let lastTime = performance.now();
 
     const loop = (now: number) => {
       rafId = 0;
       if (document.hidden) return;
-      drawFrame((now - startTime) / 1000);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      elapsedSec += dt;
+      drawFrame(elapsedSec);
       rafId = requestAnimationFrame(loop);
     };
 
     const start = () => {
       if (reduced) {
-        drawFrame(2.4);
+        drawFrame(elapsedSec);
         return;
       }
       if (!rafId && !document.hidden) {
+        lastTime = performance.now();
         rafId = requestAnimationFrame(loop);
       }
     };
@@ -193,9 +223,7 @@ export function ProbeField() {
       if (!entry) return;
       const { width: w, height: h } = entry.contentRect;
       resize(w, h);
-      if (reduced) {
-        drawFrame(2.4);
-      }
+      drawFrame(elapsedSec);
     });
     ro.observe(canvas);
 
@@ -203,16 +231,21 @@ export function ProbeField() {
       if (document.hidden) {
         stop();
       } else {
-        startTime = performance.now() - 1000;
         start();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
-    // Wait for font load or kick off right away (bundled @fontsource is local)
+    document.fonts?.ready.then(() => {
+      if (disposed) return;
+      rebuildSprites(dpr);
+      drawFrame(elapsedSec);
+    });
+
     start();
 
     return () => {
+      disposed = true;
       stop();
       ro.disconnect();
       document.removeEventListener('visibilitychange', handleVisibility);

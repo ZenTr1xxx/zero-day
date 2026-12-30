@@ -30,6 +30,7 @@ html {
   color: var(--text-primary);
   font-family: var(--font-sans);
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -64,8 +65,8 @@ textarea {
 .zd-hatch {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(var(--accent-rgb), 0.032) 0 1px,
-    transparent 1px 14px
+    rgba(var(--accent-rgb), 0.022) 0 1px,
+    transparent 1px 16px
   );
 }
 
@@ -74,29 +75,17 @@ textarea {
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0 2px,
-    rgba(0, 0, 0, 0.24) 3px 4px
+    rgba(0, 0, 0, 0.22) 3px 4px
   );
 }
 
-/* Hairline glowing card surface */
-.zd-card {
-  background-color: rgba(14, 10, 28, 0.92);
-  border: 1px solid rgba(var(--accent-rgb), 0.52);
+/* Single framed terminal console surface (used exclusively on TerminalSim) */
+.zd-console {
+  background-color: rgba(14, 10, 28, 0.95);
+  border: 1px solid rgba(var(--accent-rgb), 0.5);
   box-shadow:
-    0 0 calc(18px * var(--glow)) rgba(var(--accent-rgb), calc(0.18 * var(--glow))),
-    inset 0 0 calc(24px * var(--glow)) rgba(var(--accent-rgb), calc(0.07 * var(--glow)));
-  transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease;
-}
-
-.zd-card-interactive:hover,
-.zd-card-interactive:focus-visible {
-  border-color: rgba(192, 132, 252, 0.88);
-  box-shadow:
-    0 0 calc(26px * var(--glow)) rgba(var(--accent-rgb), calc(0.32 * var(--glow))),
-    inset 0 0 calc(28px * var(--glow)) rgba(var(--accent-rgb), calc(0.12 * var(--glow)));
+    0 0 calc(24px * var(--glow)) rgba(var(--accent-rgb), calc(0.16 * var(--glow))),
+    inset 0 0 calc(20px * var(--glow)) rgba(var(--accent-rgb), calc(0.05 * var(--glow)));
 }
 
 /* Solid glowing CTA with crisp CRT scanline pass */
@@ -110,9 +99,9 @@ textarea {
     0 0 calc(18px * var(--glow)) rgba(var(--accent-rgb), calc(0.7 * var(--glow))),
     0 0 calc(4px * var(--glow)) rgba(245, 236, 255, calc(0.65 * var(--glow)));
   transition:
-    transform 150ms ease,
-    box-shadow 180ms ease,
-    filter 180ms ease;
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out,
+    filter 150ms ease-out;
 }
 
 .zd-btn-primary::after {
@@ -138,28 +127,46 @@ textarea {
   transform: translateY(1px);
 }
 
-/* Ghost glowing border button */
+/* Calm hairline ghost button — glow activates on hover only */
 .zd-btn-ghost {
-  background-color: rgba(14, 10, 28, 0.86);
+  background-color: rgba(14, 10, 28, 0.72);
   color: var(--text-primary);
-  border: 1px solid rgba(var(--accent-rgb), 0.56);
-  box-shadow:
-    0 0 calc(14px * var(--glow)) rgba(var(--accent-rgb), calc(0.18 * var(--glow))),
-    inset 0 0 calc(14px * var(--glow)) rgba(var(--accent-rgb), calc(0.06 * var(--glow)));
+  border: 1px solid rgba(var(--accent-rgb), 0.44);
   transition:
-    border-color 180ms ease,
-    background-color 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms ease;
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out;
 }
 
-.zd-btn-ghost:hover {
+.zd-btn-ghost:hover:not(:disabled) {
   border-color: var(--core);
-  background-color: rgba(var(--accent-rgb), 0.16);
+  background-color: rgba(var(--accent-rgb), 0.14);
   color: var(--core);
   box-shadow:
-    0 0 calc(22px * var(--glow)) rgba(var(--accent-rgb), calc(0.38 * var(--glow))),
-    inset 0 0 calc(18px * var(--glow)) rgba(var(--accent-rgb), calc(0.14 * var(--glow)));
+    0 0 calc(18px * var(--glow)) rgba(var(--accent-rgb), calc(0.32 * var(--glow))),
+    inset 0 0 calc(14px * var(--glow)) rgba(var(--accent-rgb), calc(0.1 * var(--glow)));
+}
+
+/* Unboxed bottom-rule field styling */
+.zd-input-rule {
+  background-color: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.36);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.zd-input-rule:hover {
+  border-bottom-color: rgba(var(--accent-rgb), 0.62);
+}
+
+.zd-input-rule:focus {
+  border-bottom-color: var(--core);
+  box-shadow:
+    0 2px 0 0 var(--core),
+    0 4px calc(12px * var(--glow)) rgba(var(--accent-rgb), calc(0.35 * var(--glow)));
 }
 
 /* Accent text bloom — short headings, active tokens, status chips ONLY */
@@ -184,6 +191,20 @@ textarea {
   box-shadow: inset 0 0 calc(14px * var(--glow)) rgba(var(--accent-rgb), calc(0.12 * var(--glow)));
 }
 
+.zd-crt-bar-hit {
+  border-color: var(--core);
+  box-shadow:
+    0 0 calc(20px * var(--glow)) rgba(192, 132, 252, calc(0.68 * var(--glow))),
+    inset 0 0 calc(14px * var(--glow)) rgba(var(--accent-rgb), calc(0.18 * var(--glow)));
+}
+
+.zd-crt-bar-full {
+  border-color: var(--core);
+  box-shadow:
+    0 0 calc(24px * var(--glow)) rgba(var(--accent-rgb), calc(0.78 * var(--glow))),
+    inset 0 0 calc(16px * var(--glow)) rgba(245, 236, 255, calc(0.24 * var(--glow)));
+}
+
 .zd-crt-bar-scanlines {
   background-image: repeating-linear-gradient(
     to bottom,
@@ -194,19 +215,37 @@ textarea {
 
 /* =====================================================================
    Non-skippable CRT Power-On Sequence (~1.05s, GPU transform + opacity)
+   Parting obsidian shutters + ignition dot + 2px phosphor line + soft violet wash
    ===================================================================== */
-@keyframes crt-veil-out {
-  0% {
+@keyframes crt-stage-lifecycle {
+  0%,
+  92% {
     opacity: 1;
-  }
-  44% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 0.92;
   }
   100% {
     opacity: 0;
+  }
+}
+
+@keyframes crt-shutter-top-open {
+  0%,
+  36% {
+    transform: translate3d(0, 0, 0);
+  }
+  84%,
+  100% {
+    transform: translate3d(0, -102%, 0);
+  }
+}
+
+@keyframes crt-shutter-bottom-open {
+  0%,
+  36% {
+    transform: translate3d(0, 0, 0);
+  }
+  84%,
+  100% {
+    transform: translate3d(0, 102%, 0);
   }
 }
 
@@ -215,7 +254,7 @@ textarea {
     opacity: 0;
     transform: translate3d(-50%, -50%, 0) scale(0.35);
   }
-  10% {
+  9% {
     opacity: 1;
     transform: translate3d(-50%, -50%, 0) scale(1.15);
   }
@@ -223,33 +262,28 @@ textarea {
     opacity: 0.95;
     transform: translate3d(-50%, -50%, 0) scale(1);
   }
-  30% {
-    opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale(0.5);
-  }
+  28%,
   100% {
     opacity: 0;
     transform: translate3d(-50%, -50%, 0) scale(0.5);
   }
 }
 
-@keyframes crt-beam-expand {
-  0% {
+@keyframes crt-line-sweep {
+  0%,
+  10% {
     opacity: 0;
-    transform: scale3d(0.002, 0.004, 1);
+    transform: scale3d(0.002, 1, 1);
   }
-  14% {
+  16% {
     opacity: 1;
-    transform: scale3d(0.015, 0.004, 1);
+    transform: scale3d(0.04, 1, 1);
   }
-  43% {
+  38% {
     opacity: 1;
-    transform: scale3d(1, 0.004, 1);
-  }
-  79% {
-    opacity: 0.95;
     transform: scale3d(1, 1, 1);
   }
+  72%,
   100% {
     opacity: 0;
     transform: scale3d(1, 1, 1);
@@ -258,11 +292,11 @@ textarea {
 
 @keyframes crt-wash-settle {
   0%,
-  44% {
+  34% {
     opacity: 0;
   }
-  74% {
-    opacity: 0.42;
+  58% {
+    opacity: 0.18;
   }
   100% {
     opacity: 0;
@@ -278,35 +312,51 @@ textarea {
   }
 }
 
-.crt-boot-veil {
-  animation: crt-veil-out 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.crt-boot-stage {
+  animation: crt-stage-lifecycle 1050ms linear forwards;
+}
+
+.crt-shutter-top {
+  will-change: transform;
+  animation: crt-shutter-top-open 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.crt-shutter-bottom {
+  will-change: transform;
+  animation: crt-shutter-bottom-open 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .crt-boot-dot {
+  will-change: transform, opacity;
   animation: crt-dot-ignite 1050ms ease-out forwards;
   box-shadow:
-    0 0 calc(20px * var(--glow)) rgba(245, 236, 255, 0.95),
-    0 0 calc(44px * var(--glow)) rgba(var(--accent-rgb), 0.85);
+    0 0 calc(16px * var(--glow)) rgba(245, 236, 255, 0.95),
+    0 0 calc(36px * var(--glow)) rgba(var(--accent-rgb), 0.85);
 }
 
-.crt-boot-beam {
+.crt-boot-line {
+  will-change: transform, opacity;
   transform-origin: center center;
-  animation: crt-beam-expand 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: crt-line-sweep 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   box-shadow:
-    0 0 calc(24px * var(--glow)) rgba(245, 236, 255, 0.9),
-    0 0 calc(60px * var(--glow)) rgba(var(--accent-rgb), 0.78);
+    0 0 calc(12px * var(--glow)) rgba(245, 236, 255, 0.9),
+    0 0 calc(28px * var(--glow)) rgba(var(--accent-rgb), 0.78);
 }
 
 .crt-boot-wash {
+  will-change: opacity;
   animation: crt-wash-settle 1050ms ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crt-boot-veil {
-    animation: crt-reduced-fade 600ms ease-out forwards;
+  .crt-boot-stage {
+    background-color: var(--bg-void);
+    animation: crt-reduced-fade 550ms ease-out forwards;
   }
+  .crt-shutter-top,
+  .crt-shutter-bottom,
   .crt-boot-dot,
-  .crt-boot-beam,
+  .crt-boot-line,
   .crt-boot-wash {
     display: none;
   }
