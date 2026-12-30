@@ -10,6 +10,7 @@ interface SkylineDot {
 }
 
 interface ExposedNode {
+  id: number;
   nx: number;
   ny: number;
   triggeredPass: number;
@@ -47,15 +48,25 @@ const BUILDINGS: ReadonlyArray<{
   { x0: 0.91, x1: 0.99, h: 0.4, depth: 0 },
 ];
 
-// Normalized exposed-node coordinates anchored on building roofs / ports
-const EXPOSED_BLUEPRINT: ReadonlyArray<{ x: number; hFrac: number }> = [
-  { x: 0.175, hFrac: 0.68 },
-  { x: 0.315, hFrac: 0.48 },
-  { x: 0.4, hFrac: 0.78 },
-  { x: 0.48, hFrac: 0.62 },
-  { x: 0.615, hFrac: 0.52 },
-  { x: 0.705, hFrac: 0.72 },
-  { x: 0.8, hFrac: 0.45 },
+// Varied architectural detection points strictly inside building silhouettes.
+// 12 detections on desktop (>= 768px), filtered to a well-spaced 7-node subset on mobile.
+const EXPOSED_BLUEPRINT: ReadonlyArray<{
+  x: number;
+  hFrac: number;
+  desktopOnly?: boolean;
+}> = [
+  { x: 0.082, hFrac: 0.28, desktopOnly: true },
+  { x: 0.152, hFrac: 0.48 },
+  { x: 0.295, hFrac: 0.26 },
+  { x: 0.345, hFrac: 0.42, desktopOnly: true },
+  { x: 0.384, hFrac: 0.69 },
+  { x: 0.418, hFrac: 0.31, desktopOnly: true },
+  { x: 0.488, hFrac: 0.54 },
+  { x: 0.588, hFrac: 0.22 },
+  { x: 0.642, hFrac: 0.46, desktopOnly: true },
+  { x: 0.688, hFrac: 0.63 },
+  { x: 0.726, hFrac: 0.35, desktopOnly: true },
+  { x: 0.865, hFrac: 0.49 },
 ];
 
 const BEAM_SLOPE = 0.24;
@@ -270,20 +281,30 @@ export function LidarSkyline() {
       }
 
       // Preserve active ping states across real resizes while keeping strict beam sync
-      const prevExposed = exposed;
-      exposed = EXPOSED_BLUEPRINT.map((bp, idx) => {
+      const isDesktopView = w >= 768;
+      const prevExposed = new Map(exposed.map((node) => [node.id, node]));
+      const nextExposed: ExposedNode[] = [];
+
+      for (let idx = 0; idx < EXPOSED_BLUEPRINT.length; idx++) {
+        const bp = EXPOSED_BLUEPRINT[idx];
+        if (bp.desktopOnly && !isDesktopView) continue;
+
         const nxPos = bp.x * w;
         const nyPos = baseY - bp.hFrac * maxTowerH;
-        const old = preserveProgress ? prevExposed[idx] : undefined;
+        const old = preserveProgress ? prevExposed.get(idx) : undefined;
         const alreadyPassed = nxPos - beamXAtY(nyPos) <= 0;
-        return {
+
+        nextExposed.push({
+          id: idx,
           nx: nxPos,
           ny: nyPos,
           triggeredPass:
             old && alreadyPassed ? old.triggeredPass : alreadyPassed ? passId : -1,
           pingAge: old && alreadyPassed ? old.pingAge : -1,
-        };
-      });
+        });
+      }
+
+      exposed = nextExposed;
     };
 
     const resize = (w: number, h: number) => {

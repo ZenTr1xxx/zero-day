@@ -11,7 +11,9 @@ export interface TerminalTarget {
   severity: 'Critical' | 'High';
   initialRisk: number;
   telemetryLines: string[];
+  attackChainNodes: readonly [string, string, string, string];
   fixes: string[];
+  patchChecks: readonly [string, string, string];
 }
 
 export interface CapabilityItem {
@@ -64,10 +66,16 @@ export const TERMINAL_TARGETS: TerminalTarget[] = [
       'enum /idp/metadata: lax XML signature canonicalization detected',
       'pivot -> clearing-relay-02: ephemeral token window open',
     ],
+    attackChainNodes: ['EXTERNAL', 'PROXY:8443', 'RELAY-02', 'CORE LEDGER'],
     fixes: [
       'Enforce strict IdP certificate pinning and reject unsigned SAML response nodes.',
       'Isolate clearing-relay-02 behind mutual TLS with hardware-backed HSM signing.',
       'Rotate settlement service keys and alert on cross-zone token replay within 15s.',
+    ],
+    patchChecks: [
+      'retest proxy:8443 -> 403 unsigned SAML rejected',
+      'verify clearing-relay-02 -> mTLS HSM enforced',
+      'replay check -> expired token blocked in 8ms',
     ],
   },
   {
@@ -89,10 +97,16 @@ export const TERMINAL_TARGETS: TerminalTarget[] = [
       'batch-query x128: rate limiter counted transport frame instead of resolver depth',
       'pivot -> refund-worker-04: unsigned internal HMAC header accepted',
     ],
+    attackChainNodes: ['EXTERNAL', 'GQL EDGE', 'WORKER-04', 'TOKEN VAULT'],
     fixes: [
       'Cap GraphQL query cost and alias multiplicity at the API gateway before resolver execution.',
       'Separate staging and production JWT signing keys across isolated KMS policies.',
       'Require signed mTLS identity headers on internal refund and fulfillment webhooks.',
+    ],
+    patchChecks: [
+      'retest /graphql -> 429 alias budget capped at 8',
+      'verify kms-prod -> staging key decoupled',
+      'replay refund webhook -> 401 unsigned header dropped',
     ],
   },
   {
@@ -114,10 +128,16 @@ export const TERMINAL_TARGETS: TerminalTarget[] = [
       'route-check: flat /20 subnet bridges dispatch telemetry to ERP staging',
       'pivot -> depot-sync-09: over-privileged SMB share exposes deploy script',
     ],
+    attackChainNodes: ['PARTNER CERT', 'VPN-GW-EU03', 'DEPOT-09', 'DISPATCH ERP'],
     fixes: [
       'Revoke legacy contractor VPN certificates and mandate short-lived FIDO2 device auth.',
       'Segment depot telemetry VLANs with deny-by-default egress rules toward corporate ERP.',
       'Sign warehouse deployment scripts and restrict SMB lateral traffic across depot subnets.',
+    ],
+    patchChecks: [
+      'retest vpn-gw-eu03 -> revoked cert denied',
+      'route probe -> depot VLAN isolated from ERP',
+      'exec check -> unsigned deploy script blocked',
     ],
   },
 ];

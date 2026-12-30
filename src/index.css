@@ -214,12 +214,13 @@ textarea {
 }
 
 /* =====================================================================
-   Non-skippable CRT Power-On Sequence (~1.05s, GPU transform + opacity)
-   Parting obsidian shutters + ignition dot + 2px phosphor line + soft violet wash
+   Non-skippable CRT Power-On Sequence (~1.06s, GPU transform + opacity)
+   Ignition spark -> horizontal razor whip -> two luminous parting CRT
+   scan-edges with 44px violet ionization trails + aperture raster flash
    ===================================================================== */
 @keyframes crt-stage-lifecycle {
   0%,
-  92% {
+  94% {
     opacity: 1;
   }
   100% {
@@ -229,75 +230,101 @@ textarea {
 
 @keyframes crt-shutter-top-open {
   0%,
-  36% {
+  40.5% {
     transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  84%,
+  83%,
   100% {
-    transform: translate3d(0, -102%, 0);
+    transform: translate3d(0, -100%, 0);
   }
 }
 
 @keyframes crt-shutter-bottom-open {
   0%,
-  36% {
+  40.5% {
     transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  84%,
+  83%,
   100% {
-    transform: translate3d(0, 102%, 0);
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@keyframes crt-shutter-edge-glow {
+  0%,
+  39.5% {
+    opacity: 0;
+  }
+  41%,
+  83% {
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
 @keyframes crt-dot-ignite {
   0% {
     opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale(0.35);
+    transform: translate3d(-50%, -50%, 0) scale3d(0.35, 0.35, 1);
+    animation-timing-function: ease-out;
   }
-  9% {
+  6% {
     opacity: 1;
-    transform: translate3d(-50%, -50%, 0) scale(1.15);
+    transform: translate3d(-50%, -50%, 0) scale3d(1.25, 1.25, 1);
   }
-  18% {
-    opacity: 0.95;
-    transform: translate3d(-50%, -50%, 0) scale(1);
+  12% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(0.95, 0.95, 1);
   }
-  28%,
+  15.5% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale3d(1.5, 0.45, 1);
+  }
+  21%,
   100% {
     opacity: 0;
-    transform: translate3d(-50%, -50%, 0) scale(0.5);
+    transform: translate3d(-50%, -50%, 0) scale3d(2.4, 0.2, 1);
   }
 }
 
 @keyframes crt-line-sweep {
   0%,
-  10% {
+  13.5% {
     opacity: 0;
     transform: scale3d(0.002, 1, 1);
   }
-  16% {
+  14.5% {
     opacity: 1;
-    transform: scale3d(0.04, 1, 1);
+    transform: scale3d(0.006, 1, 1);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  38% {
+  40.5% {
     opacity: 1;
     transform: scale3d(1, 1, 1);
   }
-  72%,
+  42.5%,
   100% {
     opacity: 0;
     transform: scale3d(1, 1, 1);
   }
 }
 
-@keyframes crt-wash-settle {
+@keyframes crt-raster-flash {
   0%,
-  34% {
+  40% {
     opacity: 0;
+    animation-timing-function: ease-out;
   }
-  58% {
-    opacity: 0.18;
+  54% {
+    opacity: 0.24;
+    animation-timing-function: ease-in-out;
   }
+  84%,
   100% {
     opacity: 0;
   }
@@ -313,39 +340,66 @@ textarea {
 }
 
 .crt-boot-stage {
-  animation: crt-stage-lifecycle 1050ms linear forwards;
+  animation: crt-stage-lifecycle 1060ms linear forwards;
 }
 
 .crt-shutter-top {
   will-change: transform;
-  animation: crt-shutter-top-open 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: crt-shutter-top-open 1060ms linear forwards;
 }
 
 .crt-shutter-bottom {
   will-change: transform;
-  animation: crt-shutter-bottom-open 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: crt-shutter-bottom-open 1060ms linear forwards;
+}
+
+.crt-shutter-edge {
+  will-change: opacity;
+  animation: crt-shutter-edge-glow 1060ms linear forwards;
+}
+
+.crt-shutter-edge-line {
+  box-shadow:
+    0 0 calc(8px * var(--glow)) rgba(245, 236, 255, 0.96),
+    0 0 calc(20px * var(--glow)) rgba(var(--accent-rgb), 0.9);
 }
 
 .crt-boot-dot {
   will-change: transform, opacity;
-  animation: crt-dot-ignite 1050ms ease-out forwards;
+  animation: crt-dot-ignite 1060ms linear forwards;
   box-shadow:
-    0 0 calc(16px * var(--glow)) rgba(245, 236, 255, 0.95),
-    0 0 calc(36px * var(--glow)) rgba(var(--accent-rgb), 0.85);
+    0 0 calc(14px * var(--glow)) rgba(245, 236, 255, 0.98),
+    0 0 calc(34px * var(--glow)) rgba(var(--accent-rgb), 0.92),
+    0 0 calc(60px * var(--glow)) rgba(var(--accent-rgb), 0.52);
 }
 
 .crt-boot-line {
   will-change: transform, opacity;
   transform-origin: center center;
-  animation: crt-line-sweep 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: crt-line-sweep 1060ms linear forwards;
   box-shadow:
-    0 0 calc(12px * var(--glow)) rgba(245, 236, 255, 0.9),
-    0 0 calc(28px * var(--glow)) rgba(var(--accent-rgb), 0.78);
+    0 0 calc(12px * var(--glow)) rgba(245, 236, 255, 0.95),
+    0 0 calc(28px * var(--glow)) rgba(var(--accent-rgb), 0.88);
 }
 
-.crt-boot-wash {
+.crt-boot-raster {
   will-change: opacity;
-  animation: crt-wash-settle 1050ms ease-out forwards;
+  animation: crt-raster-flash 1060ms linear forwards;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(245, 236, 255, 0.24) 0px,
+      rgba(245, 236, 255, 0.24) 1px,
+      rgba(var(--accent-rgb), 0.34) 1px,
+      rgba(var(--accent-rgb), 0.08) 3px,
+      rgba(8, 6, 15, 0) 4px
+    ),
+    radial-gradient(
+      ellipse at center,
+      rgba(192, 132, 252, 0.56) 0%,
+      rgba(var(--accent-rgb), 0.22) 55%,
+      rgba(8, 6, 15, 0) 85%
+    );
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -357,8 +411,15 @@ textarea {
   .crt-shutter-bottom,
   .crt-boot-dot,
   .crt-boot-line,
-  .crt-boot-wash {
+  .crt-boot-raster {
     display: none;
+  }
+  .zd-mobile-drawer,
+  .zd-mobile-drawer-item {
+    transform: none !important;
+    transition-property: opacity !important;
+    transition-duration: 150ms !important;
+    transition-delay: 0ms !important;
   }
 }
 

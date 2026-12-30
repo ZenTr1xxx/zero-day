@@ -151,13 +151,13 @@ export function App() {
           >
             <span
               aria-hidden="true"
-              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-150 ease-out ${
+              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-200 ease-out motion-reduce:transition-none ${
                 mobileMenuOpen ? 'translate-y-0 rotate-45' : '-translate-y-1.5'
               }`}
             />
             <span
               aria-hidden="true"
-              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-150 ease-out ${
+              className={`absolute h-[1.5px] w-5 bg-[#ECEBF4] transition-transform duration-200 ease-out motion-reduce:transition-none ${
                 mobileMenuOpen ? 'translate-y-0 -rotate-45' : 'translate-y-1.5'
               }`}
             />
@@ -165,40 +165,52 @@ export function App() {
         </div>
       </header>
 
-      {/* Opaque Full-Height Mobile Navigation Drawer (zero backdrop-filter) */}
-      {mobileMenuOpen && (
-        <nav
-          id="mobile-nav-drawer"
-          aria-label="Mobile navigation"
-          className="fixed inset-x-0 top-16 bottom-0 z-20 flex flex-col bg-[#08060F] px-5 py-8 sm:px-8 md:hidden"
-        >
-          <ul className="flex flex-col divide-y divide-[#A855F7]/18 border-t border-b border-[#A855F7]/18">
-            {NAV_ITEMS.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex min-h-14 items-center text-xl font-medium text-[#ECEBF4] transition-colors duration-150 hover:text-[#F5ECFF]"
-                >
-                  {item.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      )}
+      {/* Continuously mounted opaque mobile navigation drawer (GPU opacity + transform, zero backdrop-filter) */}
+      <nav
+        id="mobile-nav-drawer"
+        aria-label="Mobile navigation"
+        aria-hidden={!mobileMenuOpen}
+        inert={!mobileMenuOpen}
+        className={`zd-mobile-drawer fixed inset-x-0 top-16 bottom-0 z-20 flex flex-col bg-[#08060F] px-5 py-8 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-8 md:hidden ${
+          mobileMenuOpen
+            ? 'pointer-events-auto translate-y-0 opacity-100'
+            : 'pointer-events-none -translate-y-3 opacity-0'
+        }`}
+      >
+        <ul className="flex flex-col divide-y divide-[#A855F7]/18 border-t border-b border-[#A855F7]/18">
+          {NAV_ITEMS.map((item, index) => (
+            <li
+              key={item.href}
+              style={{
+                transitionDelay: mobileMenuOpen ? `${index * 45 + 60}ms` : '0ms',
+              }}
+              className={`zd-mobile-drawer-item transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                mobileMenuOpen
+                  ? 'translate-y-0 opacity-100'
+                  : 'translate-y-4 opacity-0'
+              }`}
+            >
+              <a
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-14 items-center text-xl font-medium text-[#ECEBF4] transition-colors duration-150 hover:text-[#F5ECFF]"
+              >
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
       {/* Main Content */}
       <main id="main-content" className="relative z-10">
-        {/* HERO SECTION — Full-bleed atmospheric Perimeter Fracture stage */}
+        {/* HERO SECTION: Full-bleed right-weighted stage on lg+, dedicated unobstructed stage below CTAs on < lg */}
         <section
           id="top"
           onClick={handleHeroClick}
-          className="relative flex min-h-[600px] items-center overflow-hidden lg:min-h-[82dvh] lg:max-h-[860px]"
+          className="relative flex flex-col justify-center overflow-hidden lg:min-h-[82dvh] lg:max-h-[860px]"
         >
-          <PerimeterFracture ref={fractureRef} />
-
-          <div className="relative z-10 mx-auto w-full max-w-[1180px] px-5 py-20 sm:px-8 lg:py-24">
+          <div className="relative z-10 mx-auto w-full max-w-[1180px] px-5 pt-16 pb-8 sm:px-8 sm:pt-20 sm:pb-10 lg:py-24">
             <div className="max-w-[540px] space-y-6">
               {/* Restrained Scramble Usage #1: Bare mono boot line */}
               <div className="font-mono text-xs tracking-[0.16em] text-[#C084FC]">
@@ -241,6 +253,10 @@ export function App() {
                 </a>
               </div>
             </div>
+          </div>
+
+          <div className="relative h-[210px] w-full sm:h-[250px] lg:pointer-events-none lg:absolute lg:inset-0 lg:h-full">
+            <PerimeterFracture ref={fractureRef} />
           </div>
         </section>
 

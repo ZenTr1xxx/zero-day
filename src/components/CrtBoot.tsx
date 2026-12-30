@@ -6,7 +6,7 @@ interface CrtBootProps {
 }
 
 /**
- * Non-skippable CRT Power-On sequence (~1.05s, GPU-only transform + opacity).
+ * Non-skippable CRT Power-On sequence (~1.06s, GPU-only transform + opacity).
  * Plays automatically once on load; intentionally has zero click or keyboard skip handlers.
  */
 export function CrtBoot({ onSettled }: CrtBootProps) {
@@ -52,24 +52,44 @@ export function CrtBoot({ onSettled }: CrtBootProps) {
       onAnimationEnd={handleStageAnimationEnd}
       className="crt-boot-stage pointer-events-auto fixed inset-0 z-50 overflow-hidden"
     >
-      {/* Parting obsidian shutters */}
-      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 h-1/2 bg-[#08060F]" />
-      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 h-1/2 bg-[#08060F]" />
+      {/* Layer 0: Horizontal scanline phosphor flash masked strictly between parting shutters */}
+      <div className="crt-boot-raster pointer-events-none absolute inset-0 z-0" />
 
-      {/* Restrained violet bloom wash (peak opacity 0.18) */}
-      <div
-        className="crt-boot-wash pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse at center, rgba(168, 85, 247, 0.88) 0%, rgba(168, 85, 247, 0.34) 44%, rgba(8, 6, 15, 0) 76%)',
-        }}
-      />
+      {/* Layer 1 (behind dark shutters): 44px violet ionization trails visible only inside the open aperture */}
+      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-10 h-1/2">
+        <div
+          className="crt-shutter-edge absolute top-full right-0 left-0 h-[44px]"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(168, 85, 247, 0.48) 0%, rgba(168, 85, 247, 0.14) 52%, rgba(168, 85, 247, 0) 100%)',
+          }}
+        />
+      </div>
+      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-1/2">
+        <div
+          className="crt-shutter-edge absolute right-0 bottom-full left-0 h-[44px]"
+          style={{
+            background:
+              'linear-gradient(to top, rgba(168, 85, 247, 0.48) 0%, rgba(168, 85, 247, 0.14) 52%, rgba(168, 85, 247, 0) 100%)',
+          }}
+        />
+      </div>
 
-      {/* Initial phosphor ignition dot (0-18%) */}
-      <div className="crt-boot-dot pointer-events-none absolute top-1/2 left-1/2 h-2 w-2 rounded-full bg-[#F5ECFF]" />
+      {/* Layer 2: Parting dark obsidian veil masks */}
+      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-20 h-1/2 bg-[#08060F]" />
+      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 z-20 h-1/2 bg-[#08060F]" />
 
-      {/* Razor-thin 2px horizontal phosphor scanline */}
-      <div className="crt-boot-line pointer-events-none absolute top-1/2 right-0 left-0 -mt-[1px] h-[2px] bg-[#F5ECFF]" />
+      {/* Layer 3: Crisp 2px #F5ECFF parting scan-edges locked 1:1 to each shutter rim */}
+      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-30 h-1/2">
+        <div className="crt-shutter-edge crt-shutter-edge-line absolute right-0 -bottom-[1px] left-0 h-[2px] bg-[#F5ECFF]" />
+      </div>
+      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 z-30 h-1/2">
+        <div className="crt-shutter-edge crt-shutter-edge-line absolute -top-[1px] right-0 left-0 h-[2px] bg-[#F5ECFF]" />
+      </div>
+
+      {/* Layer 4: Initial phosphor ignition spark dot (0-150ms) and horizontal razor beam (150-430ms) */}
+      <div className="crt-boot-dot pointer-events-none absolute top-1/2 left-1/2 z-40 h-2.5 w-2.5 rounded-full bg-[#F5ECFF]" />
+      <div className="crt-boot-line pointer-events-none absolute top-1/2 right-0 left-0 z-40 -mt-[1px] h-[2px] bg-[#F5ECFF]" />
     </div>
   );
 }

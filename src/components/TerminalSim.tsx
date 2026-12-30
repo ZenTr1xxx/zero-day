@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,6 +11,20 @@ import { TERMINAL_TARGETS, type TerminalTarget } from '../data/content';
 import { ScrambleText, prefersReducedMotion } from '../utils/scramble';
 
 type TerminalStage = 'auth' | 'target' | 'confirm' | 'timing' | 'outcome';
+type PatchPhase = 'idle' | 'patching' | 'patched';
+type TimerGroup =
+  | 'timing-flash'
+  | 'timing-hitstop'
+  | 'cascade'
+  | 'chain'
+  | 'report'
+  | 'patch'
+  | 'focus';
+
+interface TrackedTimer {
+  id: number;
+  group: TimerGroup;
+}
 
 interface LogEntry {
   id: number;
@@ -29,10 +44,16 @@ const STAGE_LABELS: Record<TerminalStage, string> = {
   outcome: 'Outcome',
 };
 
+const CASCADE_BAR_LABELS: Record<1 | 2 | 3, string> = {
+  1: 'TOKEN LOCKED',
+  2: 'PIVOT VERIFIED',
+  3: 'ACCESS_PATH_CONFIRMED',
+};
+
 /**
  * Interactive Red Team Terminal (zeroday@ops).
  * Supports both full keyboard typing and mouse/touch clicks (>=44px targets) at every step.
- * Timing Lock needle runs on rAF mutating a DOM transform directly — zero React state updates per frame.
+ * Timing Lock needle and numeric risk readout mutate DOM directly inside rAF (zero React setState per frame).
  */
 export function TerminalSim() {
   const [stage, setStage] = useState<TerminalStage>('auth');
@@ -58,18 +79,25 @@ export function TerminalSim() {
   const [timingFlash, setTimingFlash] = useState<'none' | 'hit' | 'miss' | 'full'>(
     'none',
   );
+  const [cascadeStep, setCascadeStep] = useState<0 | 1 | 2 | 3>(0);
   const [timingNote, setTimingNote] = useState(
     'Press Space, Enter, or click the bar when the needle enters the violet window.',
   );
 
   // Outcome Fork discrete state
   const [showReport, setShowReport] = useState(false);
-  const [patched, setPatched] = useState(false);
+  const [visibleReportLines, setVisibleReportLines] = useState(0);
+  const [revealedChainCount, setRevealedChainCount] = useState(0);
+  const [patchPhase, setPatchPhase] = useState<PatchPhase>('idle');
+  const [activePatchStep, setActivePatchStep] = useState(-1);
+  const [sealedControls, setSealedControls] = useState(0);
+  const [liveRisk, setLiveRisk] = useState(TERMINAL_TARGETS[0].initialRisk);
   const [statusFlipCount, setStatusFlipCount] = useState(0);
 
-  // Refs for zero-lag animation & focus management
+  // Refs for zero-lag animation, timers, and focus management
   const nextLogId = useRef(2);
   const stepEnteredAtRef = useRef(0);
+  const timersRef = useRef<TrackedTimer[]>([]);
   const firstTargetBtnRef = useRef<HTMLButtonElement | null>(null);
   const confirmInputRef = useRef<HTMLInputElement | null>(null);
   const timingBarRef = useRef<HTMLButtonElement | null>(null);
@@ -79,6 +107,8 @@ export function TerminalSim() {
   const terminalInViewRef = useRef(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const needleRef = useRef<HTMLDivElement | null>(null);
+  const riskDisplayRef = useRef<HTMLSpanElement | null>(null);
+  const displayedRiskRef = useRef(TERMINAL_TARGETS[0].initialRisk);
 
   // Mutable animation refs read inside rAF
   const trackWidthRef = useRef(300);
@@ -91,23 +121,35 @@ export function TerminalSim() {
   const hitstopUntilRef = useRef(0);
   const lockedDoneRef = useRef(false);
 
-  const flashTimerRef = useRef<number | null>(null);
-  const hitstopTimerRef = useRef<number | null>(null);
-  const resolveTimerRef = useRef<number | null>(null);
+  const scheduleTimer = useCallback(
+    (fn: () => void, delayMs: number, group: TimerGroup) => {
+      const id = window.setTimeout(() => {
+        timersRef.current = timersRef.current.filter((timer) => timer.id !== id);
+        fn();
+      }, delayMs);
+      timersRef.current.push({ id, group });
+      return id;
+    },
+    [],
+  );
 
-  const clearTimingTimers = useCallback(() => {
-    if (flashTimerRef.current !== null) {
-      window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = null;
+  const clearTimerGroup = useCallback((group: TimerGroup) => {
+    const remaining: TrackedTimer[] = [];
+    for (const timer of timersRef.current) {
+      if (timer.group === group) {
+        window.clearTimeout(timer.id);
+      } else {
+        remaining.push(timer);
+      }
     }
-    if (hitstopTimerRef.current !== null) {
-      window.clearTimeout(hitstopTimerRef.current);
-      hitstopTimerRef.current = null;
+    timersRef.current = remaining;
+  }, []);
+
+  const clearAllTimers = useCallback(() => {
+    for (const timer of timersRef.current) {
+      window.clearTimeout(timer.id);
     }
-    if (resolveTimerRef.current !== null) {
-      window.clearTimeout(resolveTimerRef.current);
-      resolveTimerRef.current = null;
-    }
+    timersRef.current = [];
   }, []);
 
   const appendLog = useCallback((text: string, tone: LogEntry['tone'] = 'muted') => {
@@ -156,7 +198,7 @@ export function TerminalSim() {
     return () => ro.disconnect();
   }, [stage]);
 
-  // Smooth rAF sweeper loop for Timing Lock — zero React setState inside rAF
+  // Smooth rAF sweeper loop for Timing Lock (zero React setState inside rAF)
   useEffect(() => {
     if (stage !== 'timing') return;
 
@@ -213,27 +255,82 @@ export function TerminalSim() {
     };
   }, [stage]);
 
+  // Smooth rAF tween for exposure risk percentage readout (direct DOM mutation, zero setState in rAF)
+  useLayoutEffect(() => {
+    if (stage !== 'outcome') return;
+    const el = riskDisplayRef.current;
+    if (!el) return;
+
+    const from = displayedRiskRef.current;
+    const to = liveRisk;
+
+    if (from === to || prefersReducedMotion() || document.hidden) {
+      displayedRiskRef.current = to;
+      el.textContent = `${to}%`;
+      return;
+    }
+
+    el.textContent = `${Math.round(from)}%`;
+
+    let rafId = 0;
+    const start = performance.now();
+    const duration = to === 0 ? 180 : 280;
+
+    const tick = (now: number) => {
+      rafId = 0;
+      if (document.hidden) {
+        displayedRiskRef.current = to;
+        el.textContent = `${to}%`;
+        return;
+      }
+
+      const progress = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = from + (to - from) * eased;
+      displayedRiskRef.current = current;
+      el.textContent = `${Math.round(current)}%`;
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        displayedRiskRef.current = to;
+        el.textContent = `${to}%`;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [stage, liveRisk]);
+
   useEffect(() => {
     return () => {
-      clearTimingTimers();
+      clearAllTimers();
     };
-  }, [clearTimingTimers]);
+  }, [clearAllTimers]);
 
   // Step 1: Operator sign-in
   const handleAuthSubmit = (e: FormEvent) => {
     e.preventDefault();
+    clearAllTimers();
     const cleaned = operatorInput.trim().slice(0, 28) || 'guest';
     setOperatorName(cleaned);
     appendLog(`operator signed in as ${cleaned}`, 'accent');
     enterStage('target');
-    window.setTimeout(() => {
-      firstTargetBtnRef.current?.focus({ preventScroll: true });
-    }, 20);
+    scheduleTimer(
+      () => {
+        firstTargetBtnRef.current?.focus({ preventScroll: true });
+      },
+      20,
+      'focus',
+    );
   };
 
   // Step 2: Select target
   const handleSelectTarget = useCallback(
     (target: TerminalTarget) => {
+      clearAllTimers();
       setSelectedTarget(target);
       setConfirmInput('');
       appendLog(
@@ -241,16 +338,20 @@ export function TerminalSim() {
         'muted',
       );
       enterStage('confirm');
-      window.setTimeout(() => {
-        confirmInputRef.current?.focus({ preventScroll: true });
-      }, 20);
+      scheduleTimer(
+        () => {
+          confirmInputRef.current?.focus({ preventScroll: true });
+        },
+        20,
+        'focus',
+      );
     },
-    [appendLog, enterStage],
+    [appendLog, clearAllTimers, enterStage, scheduleTimer],
   );
 
   // Start Timing Lock
   const startTimingLock = useCallback(() => {
-    clearTimingTimers();
+    clearAllTimers();
     hitsRef.current = 0;
     missesRef.current = 0;
     lockedDoneRef.current = false;
@@ -265,18 +366,27 @@ export function TerminalSim() {
     setWindowStartPct(38);
     setWindowWidthPct(22);
     setTimingFlash('none');
+    setCascadeStep(0);
     setTimingNote(
       'Press Space, Enter, or click the bar when the needle enters the violet window.',
     );
     setShowReport(false);
-    setPatched(false);
+    setVisibleReportLines(0);
+    setRevealedChainCount(0);
+    setPatchPhase('idle');
+    setActivePatchStep(-1);
+    setSealedControls(0);
 
     appendLog('authorization confirmed [Y]: calibrating timing lock', 'accent');
     enterStage('timing');
-    window.setTimeout(() => {
-      timingBarRef.current?.focus({ preventScroll: true });
-    }, 20);
-  }, [appendLog, clearTimingTimers, enterStage]);
+    scheduleTimer(
+      () => {
+        timingBarRef.current?.focus({ preventScroll: true });
+      },
+      20,
+      'focus',
+    );
+  }, [appendLog, clearAllTimers, enterStage, scheduleTimer]);
 
   // Step 3: Linux [Y/n] confirm or abort
   const handleConfirmDecision = useCallback(
@@ -284,18 +394,23 @@ export function TerminalSim() {
       if (decision === 'yes') {
         startTimingLock();
       } else {
+        clearAllTimers();
         appendLog(
           `simulation aborted by ${operatorName} [n]: target lock released`,
           'muted',
         );
         setConfirmInput('');
         enterStage('target');
-        window.setTimeout(() => {
-          firstTargetBtnRef.current?.focus({ preventScroll: true });
-        }, 20);
+        scheduleTimer(
+          () => {
+            firstTargetBtnRef.current?.focus({ preventScroll: true });
+          },
+          20,
+          'focus',
+        );
       }
     },
-    [appendLog, enterStage, operatorName, startTimingLock],
+    [appendLog, clearAllTimers, enterStage, operatorName, scheduleTimer, startTimingLock],
   );
 
   const handleConfirmSubmit = (e: FormEvent) => {
@@ -317,47 +432,112 @@ export function TerminalSim() {
     }
   };
 
-  // Finish Timing Lock -> Outcome Fork
+  // Finish Timing Lock with staged live breach confirmation cascade -> Outcome Fork
   const completeTimingLock = useCallback(
     (reason: 'manual' | 'auto-skip' | 'auto-misses') => {
       if (lockedDoneRef.current) return;
-      clearTimingTimers();
+      clearTimerGroup('timing-flash');
+      clearTimerGroup('timing-hitstop');
+      clearTimerGroup('cascade');
+
       lockedDoneRef.current = true;
       hitstopUntilRef.current = 0;
-      setTimingFlash('full');
-      setHits(2);
       hitsRef.current = 2;
+      setHits(2);
+      setTimingFlash('full');
+      setCascadeStep(1);
 
-      if (reason === 'manual') {
-        setTimingNote('Lock confirmed: ACCESS_PATH_CONFIRMED.');
-        appendLog(
-          `token resolved (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
-          'core',
-        );
-      } else if (reason === 'auto-misses') {
-        setTimingNote('Auto-calibration engaged: ACCESS_PATH_CONFIRMED.');
-        appendLog(
-          `auto-calibration resolved (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
-          'core',
-        );
-      } else {
-        setTimingNote('Auto-run sequence completed: ACCESS_PATH_CONFIRMED.');
-        appendLog(
-          `auto-run locked (${selectedTarget.tokenTarget}): ACCESS_PATH_CONFIRMED`,
-          'core',
-        );
-      }
+      const token = selectedTarget.tokenTarget;
+      const pivotFrom = selectedTarget.attackChainNodes[2];
+      const pivotTo = selectedTarget.attackChainNodes[3];
+      const reduced = prefersReducedMotion();
 
-      resolveTimerRef.current = window.setTimeout(() => {
-        resolveTimerRef.current = null;
+      const openOutcome = () => {
+        displayedRiskRef.current = selectedTarget.initialRisk;
+        setLiveRisk(selectedTarget.initialRisk);
+        setPatchPhase('idle');
+        setActivePatchStep(-1);
+        setSealedControls(0);
+        setShowReport(false);
+        setVisibleReportLines(0);
         setStatusFlipCount((c) => c + 1);
         enterStage('outcome');
-        window.setTimeout(() => {
-          reportBtnRef.current?.focus({ preventScroll: true });
-        }, 20);
-      }, 620);
+
+        if (prefersReducedMotion()) {
+          setRevealedChainCount(4);
+        } else {
+          setRevealedChainCount(1);
+          scheduleTimer(() => setRevealedChainCount(2), 110, 'chain');
+          scheduleTimer(() => setRevealedChainCount(3), 220, 'chain');
+          scheduleTimer(() => setRevealedChainCount(4), 330, 'chain');
+        }
+
+        scheduleTimer(
+          () => {
+            reportBtnRef.current?.focus({ preventScroll: true });
+          },
+          20,
+          'focus',
+        );
+      };
+
+      if (reduced) {
+        appendLog(`token locked (${token})`, 'core');
+        appendLog(`pivot verified: ${pivotFrom} -> ${pivotTo}`, 'accent');
+        appendLog('ACCESS_PATH_CONFIRMED', 'core');
+        setCascadeStep(3);
+        setTimingNote('ACCESS_PATH_CONFIRMED.');
+        openOutcome();
+        return;
+      }
+
+      const prefix =
+        reason === 'auto-misses'
+          ? 'Auto-calibration engaged. '
+          : reason === 'auto-skip'
+            ? 'Auto-run engaged. '
+            : '';
+
+      setTimingNote(`${prefix}Token locked (${token}). Verifying lateral pivot...`);
+      appendLog(`token locked (${token})`, 'core');
+
+      scheduleTimer(
+        () => {
+          setCascadeStep(2);
+          setTimingNote(`Pivot verified: ${pivotFrom} -> ${pivotTo}.`);
+          appendLog(`pivot verified: ${pivotFrom} -> ${pivotTo}`, 'accent');
+        },
+        280,
+        'cascade',
+      );
+
+      scheduleTimer(
+        () => {
+          setCascadeStep(3);
+          setTimingNote('ACCESS_PATH_CONFIRMED.');
+          appendLog('ACCESS_PATH_CONFIRMED', 'core');
+        },
+        560,
+        'cascade',
+      );
+
+      scheduleTimer(
+        () => {
+          openOutcome();
+        },
+        760,
+        'cascade',
+      );
     },
-    [appendLog, clearTimingTimers, enterStage, selectedTarget.tokenTarget],
+    [
+      appendLog,
+      clearTimerGroup,
+      enterStage,
+      scheduleTimer,
+      selectedTarget.attackChainNodes,
+      selectedTarget.initialRisk,
+      selectedTarget.tokenTarget,
+    ],
   );
 
   // Timing Lock hit attempt
@@ -368,10 +548,7 @@ export function TerminalSim() {
     if (now - stepEnteredAtRef.current < TIMING_GRACE_MS) return;
     if (now < hitstopUntilRef.current) return;
 
-    if (flashTimerRef.current !== null) {
-      window.clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = null;
-    }
+    clearTimerGroup('timing-flash');
 
     const currentHits = hitsRef.current;
     const widthPct = windowWidthRef.current;
@@ -392,15 +569,19 @@ export function TerminalSim() {
         appendLog('timing lock [1/2] captured: half-token decrypted', 'accent');
 
         const nextStart = startPct < 45 ? 58 : 24;
-        hitstopTimerRef.current = window.setTimeout(() => {
-          hitstopTimerRef.current = null;
-          if (lockedDoneRef.current) return;
-          windowStartRef.current = nextStart;
-          windowWidthRef.current = 14;
-          setWindowStartPct(nextStart);
-          setWindowWidthPct(14);
-          setTimingFlash('none');
-        }, HITSTOP_MS);
+        clearTimerGroup('timing-hitstop');
+        scheduleTimer(
+          () => {
+            if (lockedDoneRef.current) return;
+            windowStartRef.current = nextStart;
+            windowWidthRef.current = 14;
+            setWindowStartPct(nextStart);
+            setWindowWidthPct(14);
+            setTimingFlash('none');
+          },
+          HITSTOP_MS,
+          'timing-hitstop',
+        );
       } else {
         completeTimingLock('manual');
       }
@@ -416,53 +597,187 @@ export function TerminalSim() {
         setTimingNote(
           `Offset detected (${nextMisses}/${MAX_MISSES}). Try again or select Skip / auto-run.`,
         );
-        flashTimerRef.current = window.setTimeout(() => {
-          flashTimerRef.current = null;
-          if (!lockedDoneRef.current) setTimingFlash('none');
-        }, 220);
+        scheduleTimer(
+          () => {
+            if (!lockedDoneRef.current) setTimingFlash('none');
+          },
+          220,
+          'timing-flash',
+        );
       }
     }
-  }, [appendLog, completeTimingLock, stage]);
+  }, [appendLog, clearTimerGroup, completeTimingLock, scheduleTimer, stage]);
 
-  // Step 5: Outcome actions
+  // Step 5: Animated [ report ] dossier printout toggle
   const handleToggleReport = useCallback(() => {
-    if (!showReport) {
-      appendLog(
-        `opened sanitized remediation brief for ${selectedTarget.name}`,
-        'accent',
-      );
-    }
-    setShowReport((v) => !v);
-  }, [appendLog, selectedTarget.name, showReport]);
+    clearTimerGroup('report');
 
-  const handleApplyPatch = useCallback(() => {
-    if (patched) return;
-    setPatched(true);
-    setStatusFlipCount((c) => c + 1);
+    if (showReport) {
+      setShowReport(false);
+      setVisibleReportLines(0);
+      return;
+    }
+
     appendLog(
-      `applied 3 remediation controls on ${selectedTarget.name}: risk reduced to 0%`,
-      'core',
+      `opened sanitized remediation brief for ${selectedTarget.name}`,
+      'accent',
     );
-    // Shift keyboard focus smoothly so focus is never lost on the newly disabled button
-    window.setTimeout(() => {
-      if (showReport) {
-        newTargetBtnRef.current?.focus({ preventScroll: true });
-      } else {
-        reportBtnRef.current?.focus({ preventScroll: true });
-      }
-    }, 0);
-  }, [appendLog, patched, selectedTarget.name, showReport]);
+    setShowReport(true);
+
+    if (prefersReducedMotion()) {
+      setVisibleReportLines(5);
+      return;
+    }
+
+    setVisibleReportLines(1);
+    scheduleTimer(() => setVisibleReportLines(2), 90, 'report');
+    scheduleTimer(() => setVisibleReportLines(3), 180, 'report');
+    scheduleTimer(() => setVisibleReportLines(4), 270, 'report');
+    scheduleTimer(() => setVisibleReportLines(5), 360, 'report');
+  }, [appendLog, clearTimerGroup, scheduleTimer, selectedTarget.name, showReport]);
+
+  // Step 5: Staged live [ patch ] execution sequence
+  const handleApplyPatch = useCallback(() => {
+    if (patchPhase !== 'idle') return;
+
+    clearTimerGroup('report');
+    clearTimerGroup('chain');
+    clearTimerGroup('patch');
+
+    // Ensure full dossier and attack chain are immediately visible while fixes execute live
+    setShowReport(true);
+    setVisibleReportLines(5);
+    setRevealedChainCount(4);
+
+    const checks = selectedTarget.patchChecks;
+
+    if (prefersReducedMotion()) {
+      setPatchPhase('patched');
+      setActivePatchStep(-1);
+      setSealedControls(3);
+      setLiveRisk(0);
+      setStatusFlipCount((c) => c + 1);
+      appendLog(checks[0], 'accent');
+      appendLog(checks[1], 'accent');
+      appendLog(checks[2], 'accent');
+      appendLog('all 3 controls verified. perimeter hardened.', 'core');
+      scheduleTimer(
+        () => {
+          newTargetBtnRef.current?.focus({ preventScroll: true });
+        },
+        20,
+        'focus',
+      );
+      return;
+    }
+
+    const step1Risk = Math.round(selectedTarget.initialRisk * 0.63);
+    const step2Risk = Math.round(selectedTarget.initialRisk * 0.23);
+
+    // Step 1 (~0ms -> 480ms)
+    setPatchPhase('patching');
+    setActivePatchStep(0);
+    setSealedControls(0);
+    appendLog('applying control 1/3...', 'muted');
+
+    scheduleTimer(
+      () => {
+        setSealedControls(1);
+        setActivePatchStep(-1);
+        setLiveRisk(step1Risk);
+        appendLog(checks[0], 'accent');
+      },
+      480,
+      'patch',
+    );
+
+    // Step 2 (~520ms -> 1020ms)
+    scheduleTimer(
+      () => {
+        setActivePatchStep(1);
+        appendLog('applying control 2/3...', 'muted');
+      },
+      520,
+      'patch',
+    );
+
+    scheduleTimer(
+      () => {
+        setSealedControls(2);
+        setActivePatchStep(-1);
+        setLiveRisk(step2Risk);
+        appendLog(checks[1], 'accent');
+      },
+      1020,
+      'patch',
+    );
+
+    // Step 3 (~1060ms -> 1560ms)
+    scheduleTimer(
+      () => {
+        setActivePatchStep(2);
+        appendLog('applying control 3/3...', 'muted');
+      },
+      1060,
+      'patch',
+    );
+
+    scheduleTimer(
+      () => {
+        setSealedControls(3);
+        setActivePatchStep(-1);
+        setLiveRisk(0);
+        appendLog(checks[2], 'accent');
+      },
+      1560,
+      'patch',
+    );
+
+    // Complete (~1720ms, synced with final 0% risk drain)
+    scheduleTimer(
+      () => {
+        setPatchPhase('patched');
+        setStatusFlipCount((c) => c + 1);
+        appendLog('all 3 controls verified. perimeter hardened.', 'core');
+        scheduleTimer(
+          () => {
+            newTargetBtnRef.current?.focus({ preventScroll: true });
+          },
+          20,
+          'focus',
+        );
+      },
+      1720,
+      'patch',
+    );
+  }, [
+    appendLog,
+    clearTimerGroup,
+    patchPhase,
+    scheduleTimer,
+    selectedTarget.initialRisk,
+    selectedTarget.patchChecks,
+  ]);
 
   const handleNewTarget = useCallback(() => {
-    clearTimingTimers();
+    clearAllTimers();
     setShowReport(false);
-    setPatched(false);
+    setVisibleReportLines(0);
+    setRevealedChainCount(0);
+    setPatchPhase('idle');
+    setActivePatchStep(-1);
+    setSealedControls(0);
+    setCascadeStep(0);
     appendLog(`ready for next authorized target (${operatorName})`, 'muted');
     enterStage('target');
-    window.setTimeout(() => {
-      firstTargetBtnRef.current?.focus({ preventScroll: true });
-    }, 20);
-  }, [appendLog, clearTimingTimers, enterStage, operatorName]);
+    scheduleTimer(
+      () => {
+        firstTargetBtnRef.current?.focus({ preventScroll: true });
+      },
+      20,
+      'focus',
+    );
+  }, [appendLog, clearAllTimers, enterStage, operatorName, scheduleTimer]);
 
   // Keyboard shortcuts scoped to the terminal container
   const handleTerminalKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -535,7 +850,12 @@ export function TerminalSim() {
         ? `${selectedTarget.tokenTarget.slice(0, halfLen)}#7$Q`
         : selectedTarget.tokenTarget;
 
-  const riskValue = patched ? 0 : selectedTarget.initialRisk;
+  const isPatched = patchPhase === 'patched';
+  const isPatching = patchPhase === 'patching';
+  const patchStepDisplay = Math.min(
+    activePatchStep >= 0 ? activePatchStep + 1 : Math.max(sealedControls, 1),
+    3,
+  );
 
   return (
     <div
@@ -788,6 +1108,7 @@ export function TerminalSim() {
               type="button"
               data-interactive="true"
               data-timing-btn="true"
+              aria-busy={timingFlash === 'full'}
               aria-label="Timing Lock bar. Press Space, Enter, or click when the vertical needle is inside the glowing violet target window."
               onClick={handleTimingStrike}
               className="flex min-h-[44px] w-full cursor-pointer items-center text-left"
@@ -806,12 +1127,21 @@ export function TerminalSim() {
               >
                 {timingFlash === 'full' ? (
                   <div
-                    className="absolute inset-0"
+                    className="absolute inset-0 flex items-center justify-center"
                     style={{
                       background:
                         'linear-gradient(90deg, #A855F7 0%, #C084FC 55%, #F5ECFF 100%)',
                     }}
-                  />
+                  >
+                    {cascadeStep !== 0 && (
+                      <span
+                        translate="no"
+                        className="relative z-10 text-[10px] font-bold tracking-[0.18em] text-[#08060F]"
+                      >
+                        {CASCADE_BAR_LABELS[cascadeStep]}
+                      </span>
+                    )}
+                  </div>
                 ) : (
                   /* Instant visual + hitbox sync: zero width/left CSS transition */
                   <div
@@ -844,7 +1174,9 @@ export function TerminalSim() {
                 <div
                   ref={needleRef}
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-0 bottom-0 left-0 w-[4px] bg-[#F5ECFF]"
+                  className={`pointer-events-none absolute top-0 bottom-0 left-0 w-[4px] bg-[#F5ECFF] transition-opacity duration-150 ${
+                    timingFlash === 'full' ? 'opacity-0' : 'opacity-100'
+                  }`}
                   style={{
                     willChange: 'transform',
                     boxShadow:
@@ -864,8 +1196,13 @@ export function TerminalSim() {
                   type="button"
                   data-interactive="true"
                   data-timing-btn="true"
+                  disabled={timingFlash === 'full'}
                   onClick={handleTimingStrike}
-                  className="zd-btn-primary min-h-[44px] cursor-pointer px-4 text-xs font-semibold"
+                  className={`zd-btn-primary min-h-[44px] px-4 text-xs font-semibold ${
+                    timingFlash === 'full'
+                      ? 'cursor-default opacity-65'
+                      : 'cursor-pointer'
+                  }`}
                 >
                   Lock signal
                 </button>
@@ -873,8 +1210,13 @@ export function TerminalSim() {
                   type="button"
                   data-interactive="true"
                   data-skip-btn="true"
+                  disabled={timingFlash === 'full'}
                   onClick={() => completeTimingLock('auto-skip')}
-                  className="zd-btn-ghost min-h-[44px] cursor-pointer px-4 text-xs text-[#A29DB8]"
+                  className={`zd-btn-ghost min-h-[44px] px-4 text-xs text-[#A29DB8] ${
+                    timingFlash === 'full'
+                      ? 'cursor-default opacity-50'
+                      : 'cursor-pointer'
+                  }`}
                 >
                   Skip / auto-run
                 </button>
@@ -887,48 +1229,182 @@ export function TerminalSim() {
         {stage === 'outcome' && (
           <div className="space-y-5">
             {/* Recessed summary strip (zero inner border box) */}
-            <div className="flex flex-col gap-4 bg-[#08060F]/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-              <div className="space-y-2">
-                <div className="text-xs text-[#A29DB8]">
-                  Target:{' '}
-                  <span className="text-[#ECEBF4]">{selectedTarget.name}</span>
+            <div className="space-y-4 bg-[#08060F]/60 p-4 sm:p-5">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-2">
+                  <div className="text-xs text-[#A29DB8]">
+                    Target:{' '}
+                    <span className="text-[#ECEBF4]">{selectedTarget.name}</span>
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <ScrambleText
+                      text={isPatched ? 'HARDENED' : 'SIMULATED BREACH'}
+                      trigger={statusFlipCount}
+                      durationMs={520}
+                      className="zd-core-glow text-sm font-semibold tracking-wider text-[#F5ECFF]"
+                    />
+                    <span
+                      translate="no"
+                      className="text-xs tabular-nums text-[#C084FC]"
+                    >
+                      Token: {selectedTarget.tokenTarget}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  <ScrambleText
-                    text={patched ? 'HARDENED' : 'SIMULATED BREACH'}
-                    trigger={statusFlipCount}
-                    durationMs={520}
-                    className="zd-core-glow text-sm font-semibold tracking-wider text-[#F5ECFF]"
-                  />
-                  <span
-                    translate="no"
-                    className="text-xs tabular-nums text-[#C084FC]"
-                  >
-                    Token: {selectedTarget.tokenTarget}
-                  </span>
+
+                {/* Exposure risk meter */}
+                <div className="w-full sm:w-52">
+                  <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
+                    <span className="text-[#A29DB8]">Exposure risk</span>
+                    <span className="font-semibold text-[#F5ECFF]">
+                      <span className="sr-only">{liveRisk}%</span>
+                      <span ref={riskDisplayRef} aria-hidden="true" />
+                    </span>
+                  </div>
+                  <div className="zd-crt-bar relative h-3 w-full overflow-hidden">
+                    <div
+                      className="h-full w-full origin-left transition-transform duration-300 ease-out motion-reduce:transition-none"
+                      style={{
+                        transform: `scaleX(${liveRisk / 100})`,
+                        background:
+                          'linear-gradient(90deg, #A855F7 0%, #C084FC 65%, #F5ECFF 100%)',
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="zd-crt-bar-scanlines pointer-events-none absolute inset-0"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Exposure risk meter */}
-              <div className="w-full sm:w-52">
-                <div className="mb-1.5 flex items-center justify-between text-xs tabular-nums">
-                  <span className="text-[#A29DB8]">Exposure risk</span>
-                  <span className="font-semibold text-[#F5ECFF]">{riskValue}%</span>
+              {/* Visual Attack Chain Strip (hairline divider only, zero nested box borders) */}
+              <div
+                aria-label="Simulated attack chain"
+                className="border-t border-[#A855F7]/18 pt-4"
+              >
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="tracking-wider text-[#A29DB8] uppercase">
+                    Attack chain
+                  </span>
+                  <span
+                    className={
+                      isPatched
+                        ? 'zd-core-glow font-medium text-[#F5ECFF]'
+                        : 'text-[#C084FC]'
+                    }
+                  >
+                    {isPatched
+                      ? 'Route sealed (3/3)'
+                      : isPatching
+                        ? `Sealing path [ ${patchStepDisplay}/3 ]`
+                        : 'Compromised route active'}
+                  </span>
                 </div>
-                <div className="zd-crt-bar relative h-3 w-full overflow-hidden">
-                  <div
-                    className="h-full w-full origin-left transition-transform duration-700 ease-out"
-                    style={{
-                      transform: `scaleX(${riskValue / 100})`,
-                      background:
-                        'linear-gradient(90deg, #A855F7 0%, #C084FC 65%, #F5ECFF 100%)',
-                    }}
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="zd-crt-bar-scanlines pointer-events-none absolute inset-0"
-                  />
-                </div>
+
+                <ol className="flex flex-wrap items-center gap-x-2 gap-y-2 text-xs">
+                  {selectedTarget.attackChainNodes.map((node, idx) => {
+                    const isRevealed = idx < revealedChainCount;
+                    const isSealed = idx > 0 && idx <= sealedControls;
+                    const isSealingNow =
+                      isPatching && activePatchStep === idx - 1;
+                    const isOriginCutOff = idx === 0 && isPatched;
+
+                    return (
+                      <li key={node} className="flex items-center gap-2">
+                        {idx > 0 && (
+                          <span
+                            aria-hidden="true"
+                            className={`inline-flex items-center gap-1 select-none transition-colors duration-200 motion-reduce:transition-none ${
+                              isSealed
+                                ? 'text-[#A29DB8]/40'
+                                : isSealingNow
+                                  ? 'text-[#F5ECFF]'
+                                  : isRevealed
+                                    ? 'text-[#A855F7]'
+                                    : 'text-[#A29DB8]/20'
+                            }`}
+                          >
+                            <span className="inline-block h-[1px] w-3 bg-current sm:w-4" />
+                            <span
+                              className={`text-[10px] leading-none ${
+                                isSealed ? 'text-[#F5ECFF]/70' : ''
+                              }`}
+                            >
+                              {isSealed ? '×' : '>'}
+                            </span>
+                            <span className="inline-block h-[1px] w-2 bg-current sm:w-3" />
+                          </span>
+                        )}
+
+                        <span
+                          translate="no"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 tracking-wide transition-[opacity,background-color,color,box-shadow] duration-200 motion-reduce:transition-none ${
+                            !isRevealed
+                              ? 'bg-transparent text-[#A29DB8]/30 opacity-30'
+                              : isSealed
+                                ? 'bg-[#F5ECFF]/7 text-[#A29DB8]'
+                                : isSealingNow
+                                  ? 'bg-[#A855F7]/30 text-[#F5ECFF]'
+                                  : isOriginCutOff
+                                    ? 'bg-[#08060F]/45 text-[#A29DB8]/50'
+                                    : 'bg-[#A855F7]/16 text-[#F5ECFF]'
+                          }`}
+                          style={
+                            isRevealed && !isSealed && !isOriginCutOff
+                              ? {
+                                  boxShadow: isSealingNow
+                                    ? '0 0 calc(16px * var(--glow)) rgba(245, 236, 255, calc(0.42 * var(--glow))), inset 0 -1px 0 rgba(245, 236, 255, 0.92)'
+                                    : '0 0 calc(12px * var(--glow)) rgba(168, 85, 247, calc(0.32 * var(--glow))), inset 0 -1px 0 rgba(192, 132, 252, 0.72)',
+                                }
+                              : isSealed
+                                ? {
+                                    boxShadow:
+                                      'inset 0 -1px 0 rgba(245, 236, 255, 0.35)',
+                                  }
+                                : undefined
+                          }
+                        >
+                          {isSealed ? (
+                            <span
+                              aria-hidden="true"
+                              className="zd-core-glow text-[10px] leading-none text-[#F5ECFF]"
+                            >
+                              ✓
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 shrink-0 transition-colors duration-200 motion-reduce:transition-none ${
+                                !isRevealed
+                                  ? 'bg-[#A29DB8]/30'
+                                  : isSealingNow
+                                    ? 'bg-[#F5ECFF]'
+                                    : isOriginCutOff
+                                      ? 'bg-[#A29DB8]/35'
+                                      : 'bg-[#C084FC]'
+                              }`}
+                              style={
+                                isRevealed && !isOriginCutOff
+                                  ? {
+                                      boxShadow: isSealingNow
+                                        ? '0 0 calc(10px * var(--glow)) rgba(245, 236, 255, calc(0.95 * var(--glow)))'
+                                        : '0 0 calc(8px * var(--glow)) rgba(192, 132, 252, calc(0.9 * var(--glow)))',
+                                    }
+                                  : undefined
+                              }
+                            />
+                          )}
+                          <span>{node}</span>
+                          {isSealed && <span className="sr-only"> (sealed)</span>}
+                          {isSealingNow && (
+                            <span className="sr-only"> (sealing)</span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
             </div>
 
@@ -947,13 +1423,21 @@ export function TerminalSim() {
               <button
                 type="button"
                 data-interactive="true"
-                disabled={patched}
+                disabled={patchPhase !== 'idle'}
                 onClick={handleApplyPatch}
                 className={`zd-btn-ghost min-h-[44px] px-4 text-xs font-medium ${
-                  patched ? 'cursor-default opacity-55' : 'cursor-pointer'
+                  isPatching
+                    ? 'cursor-default text-[#C084FC] opacity-85'
+                    : isPatched
+                      ? 'cursor-default opacity-55'
+                      : 'cursor-pointer'
                 }`}
               >
-                {patched ? '[ patched ]' : '[ patch ]'}
+                {isPatching
+                  ? '[ patching… ]'
+                  : isPatched
+                    ? '[ patched ]'
+                    : '[ patch ]'}
               </button>
               <button
                 ref={newTargetBtnRef}
@@ -969,54 +1453,223 @@ export function TerminalSim() {
             {/* Inline Sanitized Technical Brief (hairline divider, no outer border box) */}
             {showReport && (
               <div className="space-y-5 border-t border-[#A855F7]/20 pt-5 text-xs leading-relaxed">
-                <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <div>
-                    <div className="font-semibold text-[#F5ECFF]">
-                      Sanitized brief: {selectedTarget.name}
+                {visibleReportLines >= 1 && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-3">
+                    <div>
+                      <div className="font-semibold text-[#F5ECFF]">
+                        Sanitized brief: {selectedTarget.name}
+                      </div>
+                      <div className="text-[#A29DB8]">
+                        Authorized by: {operatorName}
+                      </div>
                     </div>
-                    <div className="text-[#A29DB8]">
-                      Authorized by: {operatorName}
+                    <div className="flex flex-wrap gap-5 tabular-nums text-[#C084FC]">
+                      <span>
+                        Time to objective: {selectedTarget.timeToObjective}
+                      </span>
+                      <span>Severity: {selectedTarget.severity}</span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-5 tabular-nums text-[#C084FC]">
-                    <span>Time to objective: {selectedTarget.timeToObjective}</span>
-                    <span>Severity: {selectedTarget.severity}</span>
-                  </div>
-                </div>
+                )}
 
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <div>
-                    <div className="mb-1 text-[#C084FC]">Entry vector</div>
-                    <p className="font-sans text-sm text-[#ECEBF4]">
-                      {selectedTarget.entryVector}
-                    </p>
+                {visibleReportLines >= 2 && (
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <div>
+                      <div className="mb-1 text-[#C084FC]">Entry vector</div>
+                      <p className="font-sans text-sm text-[#ECEBF4]">
+                        {selectedTarget.entryVector}
+                      </p>
+                    </div>
+                    <div>
+                      <div className="mb-1 text-[#C084FC]">Blast radius</div>
+                      <p className="font-sans text-sm text-[#ECEBF4]">
+                        {selectedTarget.blastRadius}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <div className="mb-1 text-[#C084FC]">Blast radius</div>
-                    <p className="font-sans text-sm text-[#ECEBF4]">
-                      {selectedTarget.blastRadius}
-                    </p>
-                  </div>
-                </div>
+                )}
 
-                <div>
-                  <div className="mb-2 text-[#C084FC]">
-                    Remediation controls {patched ? '(applied and verified)' : ''}
+                {visibleReportLines >= 3 && (
+                  <div>
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[#C084FC]">
+                        Remediation controls{' '}
+                        {isPatched
+                          ? '(applied and verified)'
+                          : isPatching
+                            ? '(applying live)'
+                            : ''}
+                      </div>
+                    </div>
+
+                    {/* Live Hardening Status Line + segmented CRT progress indicator */}
+                    {patchPhase !== 'idle' && (
+                      <div
+                        aria-live="polite"
+                        className="mb-3 flex flex-wrap items-center justify-between gap-3 bg-[#08060F]/65 px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 shrink-0 ${
+                              isPatched ? 'bg-[#F5ECFF]' : 'bg-[#C084FC]'
+                            }`}
+                            style={{
+                              boxShadow:
+                                '0 0 calc(8px * var(--glow)) rgba(245, 236, 255, calc(0.85 * var(--glow)))',
+                            }}
+                          />
+                          <span
+                            className={
+                              isPatched
+                                ? 'zd-core-glow font-medium text-[#F5ECFF]'
+                                : 'text-[#ECEBF4]'
+                            }
+                          >
+                            {isPatched
+                              ? 'All 3 controls verified. Perimeter hardened.'
+                              : activePatchStep >= 0
+                                ? `Applying control ${activePatchStep + 1}/3...`
+                                : `Control ${sealedControls}/3 verified. Advancing sequence...`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2.5 tabular-nums">
+                          <div
+                            aria-hidden="true"
+                            className="flex items-center gap-1"
+                          >
+                            {[0, 1, 2].map((segIdx) => {
+                              const segSealed = segIdx < sealedControls;
+                              const segActive =
+                                isPatching && activePatchStep === segIdx;
+                              return (
+                                <span
+                                  key={segIdx}
+                                  className={`relative block h-2.5 w-7 overflow-hidden transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none ${
+                                    segSealed
+                                      ? 'bg-[#F5ECFF]'
+                                      : segActive
+                                        ? 'bg-[#A855F7]'
+                                        : 'bg-[#A855F7]/18'
+                                  }`}
+                                  style={
+                                    segSealed
+                                      ? {
+                                          background:
+                                            'linear-gradient(90deg, #A855F7 0%, #C084FC 45%, #F5ECFF 100%)',
+                                          boxShadow:
+                                            '0 0 calc(10px * var(--glow)) rgba(192, 132, 252, calc(0.75 * var(--glow)))',
+                                        }
+                                      : segActive
+                                        ? {
+                                            boxShadow:
+                                              '0 0 calc(10px * var(--glow)) rgba(168, 85, 247, calc(0.85 * var(--glow)))',
+                                          }
+                                        : undefined
+                                  }
+                                >
+                                  <span className="zd-crt-bar-scanlines pointer-events-none absolute inset-0" />
+                                </span>
+                              );
+                            })}
+                          </div>
+                          <span
+                            translate="no"
+                            className={
+                              isPatched
+                                ? 'zd-core-glow font-semibold text-[#F5ECFF]'
+                                : 'font-semibold text-[#C084FC]'
+                            }
+                          >
+                            [ {patchStepDisplay}/3 ]
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <ol className="space-y-2 font-sans text-sm text-[#ECEBF4]">
+                      {selectedTarget.fixes.map((fix, idx) => {
+                        if (visibleReportLines < idx + 3) return null;
+                        const isFixSealed = idx < sealedControls;
+                        const isFixActive =
+                          isPatching && activePatchStep === idx;
+
+                        return (
+                          <li
+                            key={idx}
+                            className={`-mx-2.5 flex items-start gap-3 px-2.5 py-1.5 transition-colors duration-200 motion-reduce:transition-none ${
+                              isFixActive
+                                ? 'bg-[#A855F7]/16'
+                                : isFixSealed
+                                  ? 'bg-[#F5ECFF]/5'
+                                  : 'bg-transparent'
+                            }`}
+                          >
+                            <span
+                              translate="no"
+                              className={`mt-0.5 shrink-0 font-mono text-xs tabular-nums ${
+                                isFixSealed
+                                  ? 'zd-core-glow text-[#F5ECFF]'
+                                  : isFixActive
+                                    ? 'zd-text-glow text-[#F5ECFF]'
+                                    : 'text-[#C084FC]'
+                              }`}
+                            >
+                              {isFixSealed
+                                ? '✓'
+                                : isFixActive
+                                  ? '>'
+                                  : `${idx + 1}.`}
+                            </span>
+
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <span
+                                  className={
+                                    isFixSealed
+                                      ? 'text-[#ECEBF4]/85'
+                                      : 'text-[#ECEBF4]'
+                                  }
+                                >
+                                  {fix}
+                                </span>
+                                {isFixActive && (
+                                  <span
+                                    translate="no"
+                                    className="zd-text-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#C084FC]"
+                                  >
+                                    APPLYING
+                                  </span>
+                                )}
+                                {isFixSealed && (
+                                  <span
+                                    translate="no"
+                                    className="zd-core-glow shrink-0 font-mono text-[11px] font-semibold tracking-wider text-[#F5ECFF]"
+                                  >
+                                    [ SEALED ]
+                                  </span>
+                                )}
+                              </div>
+
+                              {isFixSealed && (
+                                <div className="font-mono text-[11px] text-[#C084FC]">
+                                  <span
+                                    aria-hidden="true"
+                                    className="mr-1.5 text-[#A855F7]"
+                                  >
+                                    &gt;
+                                  </span>
+                                  {selectedTarget.patchChecks[idx]}
+                                </div>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
                   </div>
-                  <ol className="space-y-2 font-sans text-sm text-[#ECEBF4]">
-                    {selectedTarget.fixes.map((fix, idx) => (
-                      <li key={idx} className="flex items-start gap-3">
-                        <span
-                          translate="no"
-                          className="mt-0.5 font-mono text-xs text-[#C084FC]"
-                        >
-                          {patched ? '✓' : `${idx + 1}.`}
-                        </span>
-                        <span>{fix}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+                )}
               </div>
             )}
           </div>

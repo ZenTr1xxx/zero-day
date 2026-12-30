@@ -1,23 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { prefersReducedMotion } from '../utils/scramble';
-import { bakeGlowDot, bakeRoundedSquare, type BakedSprite } from './sprites';
+import { bakeRoundedSquare, type BakedSprite } from './sprites';
 
 export interface PerimeterFractureHandle {
   triggerAt: (clientX: number, clientY: number) => void;
-}
-
-interface DotNode {
-  bx: number;
-  by: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  isCore: boolean;
-  heat: number;
-  baseFade: number;
-  diagNorm: number;
-  healPos: number;
 }
 
 interface Spark {
@@ -30,24 +16,25 @@ interface Spark {
   scale: number;
 }
 
-interface CrackPoint {
-  x: number;
-  y: number;
-}
-
-type CyclePhase = 'calm' | 'fracture' | 'heal';
+type CyclePhase = 'calm' | 'crack' | 'heal';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1)));
   return t * t * (3 - 2 * t);
 }
 
+const CRACK_ZIP_SEC = 0.56;
+const CRACK_HOLD_SEC = 0.45;
+const CRACK_TOTAL_SEC = CRACK_ZIP_SEC + CRACK_HOLD_SEC;
+const HEAL_TOTAL_SEC = 0.88;
+const SPARK_INTERVAL_SEC = 0.022;
+const SPARK_GRAVITY = 215;
+
 /**
- * Hero Centerpiece — Unboxed Atmospheric Perimeter Fracture (#3).
- * Full-bleed dot-matrix field weighted across the right 68% on desktop with soft
- * radial/edge feathering and a quiet zone behind the left headline. Frequent breach
- * cycle (~1.6–2.2s calm -> jagged branched diagonal fracture + sparks -> direction-matched
- * perpendicular heal sweep) + click-originated branched fracture via triggerAt().
+ * Hero Centerpiece — Pure Dot-Matrix Perimeter Fracture (#3).
+ * Pre-baked Retina DPR rounded-square sprites with zero ctx.shadowBlur in rAF.
+ * Calm breathing matrix -> jagged vertical-diagonal pixel fissure pushing dot columns
+ * apart + gravity pixel sparks -> organic row-by-row self-heal back into neat alignment.
  */
 export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
   function PerimeterFracture(_props, ref) {
@@ -65,8 +52,20 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           // Measure canvas rect strictly inside click handler, NEVER inside rAF
           const rect = canvas.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) return;
+          if (
+            clientX < rect.left ||
+            clientX > rect.right ||
+            clientY < rect.top ||
+            clientY > rect.bottom
+          ) {
+            return;
+          }
           const ox = clientX - rect.left;
           const oy = clientY - rect.top;
+          // On desktop full-bleed Hero, leave the quiet left editorial column non-reactive
+          if (rect.width >= 1024 && ox < rect.width * 0.42) {
+            return;
+          }
           igniteRef.current({ x: ox, y: oy });
         },
       }),
@@ -82,8 +81,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       const reduced = prefersReducedMotion();
 
       let dotCalm: BakedSprite;
-      let dotMid: BakedSprite;
-      let dotViolet: BakedSprite;
+      let dotAdjacent: BakedSprite;
       let dotHot: BakedSprite;
       let sparkSprite: BakedSprite;
       let spriteScale = 0;
@@ -91,43 +89,35 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       const rebuildSprites = (scale: number) => {
         spriteScale = scale;
         dotCalm = bakeRoundedSquare(
-          4.6,
-          1.3,
-          'rgba(130, 114, 176, 0.42)',
+          7.4,
+          1.5,
+          'rgba(168, 85, 247, 1)',
           undefined,
           0,
           scale,
         );
-        dotMid = bakeRoundedSquare(
-          5,
-          1.4,
-          'rgba(168, 85, 247, 0.62)',
-          undefined,
-          0,
-          scale,
-        );
-        dotViolet = bakeRoundedSquare(
-          5.8,
+        dotAdjacent = bakeRoundedSquare(
+          7.8,
           1.6,
-          'rgba(192, 132, 252, 0.94)',
-          'rgba(168, 85, 247, 0.48)',
-          6,
+          'rgba(192, 132, 252, 1)',
+          'rgba(168, 85, 247, 0.52)',
+          7,
           scale,
         );
         dotHot = bakeRoundedSquare(
-          6.4,
+          8.4,
           1.8,
           'rgba(245, 236, 255, 1)',
-          'rgba(168, 85, 247, 0.72)',
-          9,
+          'rgba(168, 85, 247, 0.84)',
+          11,
           scale,
         );
-        sparkSprite = bakeGlowDot(
-          1.8,
-          9,
+        sparkSprite = bakeRoundedSquare(
+          3.2,
+          0.7,
           'rgba(245, 236, 255, 1)',
-          'rgba(192, 132, 252, 0.72)',
-          'rgba(168, 85, 247, 0)',
+          'rgba(168, 85, 247, 0.78)',
+          5.5,
           scale,
         );
       };
@@ -137,304 +127,179 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
       rebuildSprites(dpr);
 
-      let dots: DotNode[] = [];
+      // Grid geometry cached on resize (zero per-frame allocations)
+      let isDesktop = false;
+      let step = 14;
+      let cols = 0;
+      let rows = 0;
+      let offsetX = 0;
+      let offsetY = 0;
+      let minActiveCol = 1;
+      let maxActiveCol = 2;
+      let baseFades = new Float32Array(0);
+      let crackCols = new Int16Array(0);
+
       let sparks: Spark[] = [];
-      let crackBranches: CrackPoint[][] = [];
-
-      let faultDirX = 0.78;
-      let faultDirY = 0.625;
-      let projMin = 0;
-      let projMax = 1;
-
       let phase: CyclePhase = 'calm';
       let phaseTime = 0;
-      let calmDuration = 1.75;
-      let seedCounter = 0;
+      let calmDuration = 1.65;
+      let sparkAccum = 0;
+      let cycleCount = 0;
       let elapsedSec = 0;
       let inView = true;
 
-      const updateDotHealProjections = () => {
-        if (dots.length === 0) return;
-        let minP = Infinity;
-        let maxP = -Infinity;
-        for (let i = 0; i < dots.length; i++) {
-          const p = dots[i].bx * faultDirX + dots[i].by * faultDirY;
-          if (p < minP) minP = p;
-          if (p > maxP) maxP = p;
-        }
-        projMin = minP - 28;
-        projMax = maxP + 28;
-        const span = projMax - projMin || 1;
-        for (let i = 0; i < dots.length; i++) {
-          const p = dots[i].bx * faultDirX + dots[i].by * faultDirY;
-          dots[i].healPos = (p - projMin) / span;
-        }
-      };
-
       const buildGrid = (w: number, h: number) => {
-        const step = w < 640 ? 28 : 30;
-        const cols = Math.max(8, Math.floor((w - 28) / step) + 1);
-        const rows = Math.max(8, Math.floor((h - 28) / step) + 1);
-        const offsetX = (w - (cols - 1) * step) * 0.5;
-        const offsetY = (h - (rows - 1) * step) * 0.5;
-        const isDesktop = w >= 1024;
+        isDesktop = w >= 1024;
+        step = isDesktop ? 14 : 13;
+        cols = Math.max(6, Math.floor(w / step));
+        rows = Math.max(6, Math.floor(h / step));
+        offsetX = (w - (cols - 1) * step) * 0.5;
+        offsetY = (h - (rows - 1) * step) * 0.5;
 
-        const list: DotNode[] = [];
+        minActiveCol = isDesktop
+          ? Math.max(1, Math.floor(cols * 0.5))
+          : Math.max(1, Math.floor(cols * 0.14));
+        maxActiveCol = isDesktop
+          ? Math.min(cols - 2, Math.floor(cols * 0.91))
+          : Math.min(cols - 2, Math.floor(cols * 0.86));
+        if (maxActiveCol <= minActiveCol) {
+          minActiveCol = 1;
+          maxActiveCol = Math.max(2, cols - 2);
+        }
+
+        const nextFades = new Float32Array(rows * cols);
         for (let r = 0; r < rows; r++) {
+          const by = offsetY + r * step;
+          const topFade = smoothstep(
+            0,
+            isDesktop ? Math.min(96, h * 0.16) : Math.min(34, h * 0.18),
+            by,
+          );
+          const botFade = smoothstep(
+            0,
+            isDesktop ? Math.min(110, h * 0.18) : Math.min(34, h * 0.18),
+            h - by,
+          );
+          const vFade = topFade * botFade;
+
           for (let c = 0; c < cols; c++) {
             const bx = offsetX + c * step;
-            const by = offsetY + r * step;
-
-            const topFade = smoothstep(0, Math.min(96, h * 0.17), by);
-            const botFade = smoothstep(0, Math.min(110, h * 0.2), h - by);
-            const leftFade = smoothstep(0, Math.min(84, w * 0.08), bx);
-            const rightFade = smoothstep(0, Math.min(96, w * 0.09), w - bx);
-            const edgeFade = topFade * botFade * leftFade * rightFade;
-            if (edgeFade < 0.02) continue;
-
-            let baseFade: number;
-            let isCore = false;
-
+            let fade: number;
             if (isDesktop) {
-              // Weight matrix across right ~68%; keep left headline column calm (~0.16)
+              // Feathered dot-matrix wall across right half; clear quiet space behind left headline
               const nx = bx / w;
-              const colWeight = 0.16 + 0.84 * smoothstep(0.28, 0.52, nx);
+              const leftWallFade = smoothstep(0.38, 0.54, nx);
+              const rightFade = smoothstep(0, Math.min(92, w * 0.08), w - bx);
               const radialDist = Math.hypot(
-                (bx - w * 0.69) / (w * 0.34),
-                (by - h * 0.5) / (h * 0.48),
+                (bx - w * 0.71) / (w * 0.36),
+                (by - h * 0.5) / (h * 0.56),
               );
-              const radialBoost = 0.72 + 0.28 * (1 - smoothstep(0.2, 1.15, radialDist));
-              baseFade = edgeFade * colWeight * radialBoost;
-              isCore = radialDist < 0.55 && nx > 0.46;
+              const radialSoft = 1 - 0.32 * smoothstep(0.45, 1.15, radialDist);
+              fade = vFade * leftWallFade * rightFade * radialSoft;
             } else {
-              // Mobile/tablet: softly centered behind hero with top/bottom feathering
-              const centerDist = Math.hypot(
-                (bx - w * 0.5) / (w * 0.56),
-                (by - h * 0.5) / (h * 0.52),
-              );
-              const radialWeight = 0.3 + 0.7 * (1 - smoothstep(0.45, 1.12, centerDist));
-              baseFade = edgeFade * radialWeight * 0.68;
-              isCore = centerDist < 0.46;
+              const leftFade = smoothstep(0, Math.min(44, w * 0.11), bx);
+              const rightFade = smoothstep(0, Math.min(44, w * 0.11), w - bx);
+              fade = vFade * leftFade * rightFade;
             }
-
-            list.push({
-              bx,
-              by,
-              x: bx,
-              y: by,
-              vx: 0,
-              vy: 0,
-              isCore,
-              heat: 0,
-              baseFade,
-              diagNorm: (c / Math.max(1, cols - 1) + r / Math.max(1, rows - 1)) * 0.5,
-              healPos: 0,
-            });
+            nextFades[r * cols + c] = fade < 0.02 ? 0 : fade;
           }
         }
-        dots = list;
-        updateDotHealProjections();
+
+        baseFades = nextFades;
+        crackCols = new Int16Array(rows).fill(-100);
       };
 
-      const distToSegment = (
-        px: number,
-        py: number,
-        ax: number,
-        ay: number,
-        bx: number,
-        by: number,
-      ) => {
-        const abx = bx - ax;
-        const aby = by - ay;
-        const lenSq = abx * abx + aby * aby || 1;
-        const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
-        const cx = ax + t * abx;
-        const cy = ay + t * aby;
-        const dx = px - cx;
-        const dy = py - cy;
-        return { dist: Math.hypot(dx, dy), nx: dx, ny: dy };
+      const stepColumn = (c: number, dir: number, driftBias: number): number => {
+        const roll = Math.random();
+        let next = c;
+        if (roll < driftBias) {
+          next += dir;
+        } else if (roll < driftBias + 0.14) {
+          next += dir * 2;
+        } else if (roll < driftBias + 0.28) {
+          next -= dir;
+        }
+        return Math.max(minActiveCol, Math.min(maxActiveCol, next));
       };
 
-      const buildSubBranch = (
-        start: CrackPoint,
-        angle: number,
-        length: number,
-        segments: number,
-        seed: number,
-      ): CrackPoint[] => {
-        const dx = Math.cos(angle);
-        const dy = Math.sin(angle);
-        const perpX = -dy;
-        const perpY = dx;
-        const pts: CrackPoint[] = [start];
+      const generateCrackPath = (origin?: { x: number; y: number }) => {
+        if (rows <= 0 || cols <= 0) return;
+        const path = new Int16Array(rows);
+        const activeSpan = Math.max(4, maxActiveCol - minActiveCol);
+        const dir = cycleCount % 2 === 0 ? 1 : -1;
+        // Scale diagonal drift so both short mobile and tall desktop walls stay inside active bounds
+        const driftBias = isDesktop ? 0.44 : 0.62;
 
-        for (let i = 1; i <= segments; i++) {
-          const u = i / segments;
-          const jitter =
-            i === segments
-              ? 0
-              : Math.sin(seed * 9.3 + i * 4.7) * length * 0.14;
-          pts.push({
-            x: start.x + dx * length * u + perpX * jitter,
-            y: start.y + dy * length * u + perpY * jitter,
+        if (origin) {
+          const seedCol = Math.max(
+            minActiveCol,
+            Math.min(maxActiveCol, Math.round((origin.x - offsetX) / step)),
+          );
+          const seedRow = Math.max(
+            0,
+            Math.min(rows - 1, Math.round((origin.y - offsetY) / step)),
+          );
+          path[seedRow] = seedCol;
+
+          let cUp = seedCol;
+          for (let r = seedRow - 1; r >= 0; r--) {
+            cUp = stepColumn(cUp, -dir, driftBias);
+            path[r] = cUp;
+          }
+
+          let cDown = seedCol;
+          for (let r = seedRow + 1; r < rows; r++) {
+            cDown = stepColumn(cDown, dir, driftBias);
+            path[r] = cDown;
+          }
+        } else {
+          const startFrac =
+            dir > 0
+              ? 0.12 + Math.random() * 0.26
+              : 0.62 + Math.random() * 0.26;
+          let c = Math.round(minActiveCol + activeSpan * startFrac);
+          for (let r = 0; r < rows; r++) {
+            path[r] = c;
+            c = stepColumn(c, dir, driftBias);
+          }
+        }
+
+        crackCols = path;
+      };
+
+      const spawnSparksAt = (x: number, y: number, count: number, boost = 1) => {
+        if (reduced) return;
+        for (let i = 0; i < count; i++) {
+          sparks.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 200 * boost,
+            vy: (Math.random() - 0.72) * 165 * boost,
+            life: 0,
+            maxLife: 0.42 + Math.random() * 0.36,
+            scale: 0.75 + Math.random() * 0.55,
           });
         }
-        return pts;
+        if (sparks.length > 96) {
+          sparks.splice(0, sparks.length - 96);
+        }
       };
 
       const igniteFracture = (origin?: { x: number; y: number }) => {
-        if (width <= 0 || height <= 0) return;
-
-        seedCounter += 1;
-        phase = 'fracture';
+        if (reduced || width <= 0 || height <= 0 || rows <= 0) return;
+        cycleCount += 1;
+        phase = 'crack';
         phaseTime = 0;
+        sparkAccum = 0;
+        generateCrackPath(origin);
 
-        const isDesktop = width >= 1024;
-        const flip = seedCounter % 2 === 0;
-        const minDim = Math.min(width, height);
-
-        // Anchor center either on click origin or in the open right-side field
-        const centerX = origin
-          ? Math.max(16, Math.min(width - 16, origin.x))
-          : isDesktop
-            ? width * 0.69
-            : width * 0.5;
-        const centerY = origin
-          ? Math.max(16, Math.min(height - 16, origin.y))
-          : height * 0.5;
-
-        const baseAngle = flip ? 0.64 : -0.64;
-        const angleJitter = Math.sin(seedCounter * 4.1) * 0.12;
-        const angle = baseAngle + angleJitter;
-        faultDirX = Math.cos(angle);
-        faultDirY = Math.sin(angle);
-        const perpX = -faultDirY;
-        const perpY = faultDirX;
-
-        const halfLen = origin
-          ? minDim * 0.44
-          : isDesktop
-            ? Math.min(width * 0.27, height * 0.46)
-            : minDim * 0.44;
-
-        const segments = 12;
-        const midIdx = Math.floor(segments / 2);
-        const primary: CrackPoint[] = [];
-
-        for (let i = 0; i <= segments; i++) {
-          const offsetAlong = ((i / segments) * 2 - 1) * halfLen;
-          const isPinned = i === 0 || i === segments || (Boolean(origin) && i === midIdx);
-          const jitter = isPinned
-            ? 0
-            : (Math.sin(seedCounter * 12.7 + i * 3.9) * 0.65 +
-                Math.cos(seedCounter * 5.3 + i * 7.1) * 0.35) *
-              minDim *
-              0.07;
-
-          primary.push({
-            x: centerX + faultDirX * offsetAlong + perpX * jitter,
-            y: centerY + faultDirY * offsetAlong + perpY * jitter,
-          });
-        }
-
-        const branches: CrackPoint[][] = [primary];
-
-        // Sprout 1-2 shorter forked secondary branches off vertices near origin / center
-        const branchCount = origin ? 2 : 1;
-        for (let b = 0; b < branchCount; b++) {
-          const anchorIdx = b === 0 ? midIdx : Math.min(segments - 2, midIdx + 2);
-          const anchor = primary[anchorIdx];
-          const side = b === 0 ? 1 : -1;
-          const forkAngle =
-            angle + side * (0.58 + (seedCounter % 3) * 0.14) + (b === 1 ? Math.PI * 0.08 : 0);
-          const forkLen = minDim * (origin ? 0.22 - b * 0.04 : 0.17);
-          branches.push(
-            buildSubBranch(anchor, forkAngle, forkLen, 4, seedCounter * 3 + b),
+        if (origin) {
+          const seedRow = Math.max(
+            0,
+            Math.min(rows - 1, Math.round((origin.y - offsetY) / step)),
           );
-        }
-
-        crackBranches = branches;
-        updateDotHealProjections();
-
-        // Scatter nearby perimeter nodes outward perpendicular to all fracture segments
-        const impactRadius = Math.max(46, minDim * 0.16);
-        for (let i = 0; i < dots.length; i++) {
-          const d = dots[i];
-          let minDist = Infinity;
-          let bestNx = 0;
-          let bestNy = 0;
-
-          for (let b = 0; b < branches.length; b++) {
-            const pts = branches[b];
-            for (let s = 0; s < pts.length - 1; s++) {
-              const res = distToSegment(
-                d.bx,
-                d.by,
-                pts[s].x,
-                pts[s].y,
-                pts[s + 1].x,
-                pts[s + 1].y,
-              );
-              if (res.dist < minDist) {
-                minDist = res.dist;
-                bestNx = res.nx;
-                bestNy = res.ny;
-              }
-            }
-          }
-
-          if (minDist < impactRadius) {
-            const force = Math.pow(1 - minDist / impactRadius, 1.35);
-            const len = Math.hypot(bestNx, bestNy) || 1;
-            const impulse = (140 + (i % 5) * 18) * force;
-            d.vx += (bestNx / len) * impulse;
-            d.vy += (bestNy / len) * impulse;
-            d.heat = Math.min(1, Math.max(d.heat, force * 1.35));
-          }
-        }
-
-        // Emit white-hot sparks along primary & forked branches
-        const sparkCount = reduced ? 10 : 32;
-        for (let i = 0; i < sparkCount; i++) {
-          const branch = branches[i % branches.length];
-          const segIdx = Math.floor(Math.random() * (branch.length - 1));
-          const t = Math.random();
-          const a = branch[segIdx];
-          const b = branch[segIdx + 1];
-          const sx = a.x + (b.x - a.x) * t;
-          const sy = a.y + (b.y - a.y) * t;
-          const sparkAngle = Math.random() * Math.PI * 2;
-          const speed = 55 + Math.random() * 165;
-          sparks.push({
-            x: sx,
-            y: sy,
-            vx: Math.cos(sparkAngle) * speed,
-            vy: Math.sin(sparkAngle) * speed,
-            life: 0,
-            maxLife: 0.4 + Math.random() * 0.46,
-            scale: 0.65 + Math.random() * 0.6,
-          });
-        }
-
-        // Extra concentrated white-hot burst directly at click origin
-        if (origin && !reduced) {
-          for (let i = 0; i < 18; i++) {
-            const sparkAngle = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.25;
-            const speed = 85 + Math.random() * 190;
-            sparks.push({
-              x: centerX,
-              y: centerY,
-              vx: Math.cos(sparkAngle) * speed,
-              vy: Math.sin(sparkAngle) * speed,
-              life: 0,
-              maxLife: 0.36 + Math.random() * 0.42,
-              scale: 0.78 + Math.random() * 0.55,
-            });
-          }
-        }
-
-        if (sparks.length > 105) {
-          sparks.splice(0, sparks.length - 105);
+          const cc = crackCols[seedRow];
+          spawnSparksAt(offsetX + cc * step, offsetY + seedRow * step, 10, 1.15);
         }
       };
 
@@ -461,204 +326,145 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           rebuildSprites(dpr);
         }
         buildGrid(width, height);
-      };
-
-      const drawPolyline = (
-        pts: CrackPoint[],
-        progress: number,
-        alpha: number,
-        widthScale: number,
-      ) => {
-        if (pts.length < 2 || alpha <= 0.01 || progress <= 0.005) return;
-        const totalSegs = pts.length - 1;
-        const drawSegs = Math.max(0.01, Math.min(totalSegs, progress * totalSegs));
-        const fullCount = Math.floor(drawSegs);
-        const rem = drawSegs - fullCount;
-
-        const trace = () => {
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          for (let i = 1; i <= fullCount; i++) {
-            ctx.lineTo(pts[i].x, pts[i].y);
-          }
-          if (fullCount < totalSegs && rem > 0) {
-            const a = pts[fullCount];
-            const b = pts[fullCount + 1];
-            ctx.lineTo(a.x + (b.x - a.x) * rem, a.y + (b.y - a.y) * rem);
-          }
-        };
-
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        trace();
-        ctx.strokeStyle = `rgba(168, 85, 247, ${(0.26 * alpha).toFixed(3)})`;
-        ctx.lineWidth = 10 * widthScale;
-        ctx.stroke();
-
-        trace();
-        ctx.strokeStyle = `rgba(192, 132, 252, ${(0.72 * alpha).toFixed(3)})`;
-        ctx.lineWidth = 3.4 * widthScale;
-        ctx.stroke();
-
-        trace();
-        ctx.strokeStyle = `rgba(245, 236, 255, ${(0.96 * alpha).toFixed(3)})`;
-        ctx.lineWidth = 1.4 * widthScale;
-        ctx.stroke();
+        if (phase !== 'calm') {
+          generateCrackPath();
+        }
       };
 
       const render = (dt: number) => {
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0 || rows <= 0 || cols <= 0) return;
 
         elapsedSec += dt;
         phaseTime += dt;
 
-        // Frequent cycle: 1.6-2.2s calm -> fracture (0.72s) -> direction-matched heal (0.74s)
         if (!reduced) {
           if (phase === 'calm' && phaseTime >= calmDuration) {
             igniteFracture();
-          } else if (phase === 'fracture' && phaseTime >= 0.72) {
-            phase = 'heal';
-            phaseTime = 0;
-          } else if (phase === 'heal' && phaseTime >= 0.74) {
+          } else if (phase === 'crack') {
+            if (phaseTime < CRACK_ZIP_SEC) {
+              sparkAccum += dt;
+              const zipNorm = phaseTime / CRACK_ZIP_SEC;
+              const tipRow = Math.min(rows - 1, Math.floor(zipNorm * rows));
+              while (sparkAccum >= SPARK_INTERVAL_SEC) {
+                sparkAccum -= SPARK_INTERVAL_SEC;
+                const cc = crackCols[tipRow];
+                if (cc >= 0) {
+                  spawnSparksAt(offsetX + cc * step, offsetY + tipRow * step, 2);
+                }
+              }
+            }
+            if (phaseTime >= CRACK_TOTAL_SEC) {
+              phase = 'heal';
+              phaseTime = 0;
+            }
+          } else if (phase === 'heal' && phaseTime >= HEAL_TOTAL_SEC) {
             phase = 'calm';
             phaseTime = 0;
             calmDuration = 1.6 + Math.random() * 0.6;
           }
-        } else if (phase !== 'calm' && phaseTime >= 0.9) {
+        } else if (phase !== 'calm' && phaseTime >= 0.85) {
           phase = 'calm';
           phaseTime = 0;
         }
 
         ctx.clearRect(0, 0, width, height);
 
-        const healProgress = phase === 'heal' ? Math.min(1, phaseTime / 0.74) : 0;
+        const zipProgress =
+          phase === 'crack' ? Math.min(1, phaseTime / CRACK_ZIP_SEC) : 0;
+        const healProgress =
+          phase === 'heal' ? Math.min(1, phaseTime / HEAL_TOTAL_SEC) : 0;
+        const holdHum =
+          phase === 'crack' && phaseTime > CRACK_ZIP_SEC
+            ? 0.94 + 0.06 * Math.sin((phaseTime - CRACK_ZIP_SEC) * 18)
+            : 1;
+        const invRows = 1 / Math.max(1, rows - 1);
 
-        for (let i = 0; i < dots.length; i++) {
-          const d = dots[i];
+        for (let r = 0; r < rows; r++) {
+          const rowNorm = r * invRows;
+          const cc = crackCols[r];
+          let intensity = 0;
 
-          const healedHere =
-            phase === 'heal' && d.healPos <= healProgress + 0.1;
-          const stiffness = phase === 'calm' ? 38 : healedHere ? 95 : 16;
-          const damping = phase === 'calm' ? 8.5 : healedHere ? 11.5 : 5.2;
+          if (cc >= 0) {
+            if (phase === 'crack') {
+              const reveal = zipProgress * 1.12;
+              if (rowNorm <= reveal) {
+                const tipLead = Math.min(1, (reveal - rowNorm) * 5.5 + 0.45);
+                intensity = Math.min(1, tipLead) * holdHum;
+              }
+            } else if (phase === 'heal') {
+              // Organic row-by-row cooling from top to bottom (zero wiper bar)
+              const rowCool = healProgress * 1.32 - rowNorm * 0.32;
+              intensity = Math.max(0, Math.min(1, 1 - rowCool));
+            }
+          }
 
-          const ax = (d.bx - d.x) * stiffness - d.vx * damping;
-          const ay = (d.by - d.y) * stiffness - d.vy * damping;
-          d.vx += ax * dt;
-          d.vy += ay * dt;
-          d.x += d.vx * dt;
-          d.y += d.vy * dt;
+          const by = offsetY + r * step;
+          const rowBase = r * cols;
 
-          const coolRate = healedHere ? 3.2 : 1.35;
-          d.heat = Math.max(0, d.heat - dt * coolRate);
+          for (let c = 0; c < cols; c++) {
+            const fade = baseFades[rowBase + c];
+            if (fade <= 0) continue;
 
-          const breath =
-            0.58 +
-            0.24 * Math.sin(elapsedSec * 2.0 - d.diagNorm * 5.2) +
-            (d.isCore ? 0.14 : 0);
+            const dist = Math.abs(c - cc);
+            let px = offsetX + c * step;
+            const breath =
+              0.18 + 0.075 * Math.sin(elapsedSec * 2.1 + c * 0.3 + r * 0.22);
 
-          if (d.heat > 0.52) {
-            ctx.globalAlpha = Math.min(1, 0.95 * (0.35 + 0.65 * d.baseFade));
-            ctx.drawImage(
-              dotHot.canvas,
-              d.x - dotHot.half,
-              d.y - dotHot.half,
-              dotHot.cssSize,
-              dotHot.cssSize,
-            );
-          } else if (d.heat > 0.16) {
-            ctx.globalAlpha = Math.min(
-              1,
-              (0.72 + d.heat * 0.3) * (0.3 + 0.7 * d.baseFade),
-            );
-            ctx.drawImage(
-              dotViolet.canvas,
-              d.x - dotViolet.half,
-              d.y - dotViolet.half,
-              dotViolet.cssSize,
-              dotViolet.cssSize,
-            );
-          } else if (d.isCore) {
-            ctx.globalAlpha = Math.min(1, breath * d.baseFade * 0.95);
-            ctx.drawImage(
-              dotMid.canvas,
-              d.x - dotMid.half,
-              d.y - dotMid.half,
-              dotMid.cssSize,
-              dotMid.cssSize,
-            );
-          } else {
-            ctx.globalAlpha = Math.max(0, breath * d.baseFade * 0.78);
-            ctx.drawImage(
-              dotCalm.canvas,
-              d.x - dotCalm.half,
-              d.y - dotCalm.half,
-              dotCalm.cssSize,
-              dotCalm.cssSize,
-            );
+            if (intensity > 0.01 && dist <= 3) {
+              const near = 1 - dist / 3.6;
+              const push = intensity * near * 5.6;
+              if (dist > 0) {
+                px += c < cc ? -push : push;
+              }
+
+              // Calm base layer ensures seamless fade during heal without threshold pop
+              ctx.globalAlpha = breath * fade;
+              ctx.drawImage(
+                dotCalm.canvas,
+                px - dotCalm.half,
+                by - dotCalm.half,
+                dotCalm.cssSize,
+                dotCalm.cssSize,
+              );
+
+              const visFade = 0.28 + 0.72 * fade;
+              if (dist === 0) {
+                const pulse = 1 + 0.1 * intensity;
+                const drawSize = dotHot.cssSize * pulse;
+                const drawHalf = drawSize * 0.5;
+                ctx.globalAlpha = Math.min(1, intensity * 1.12) * visFade;
+                ctx.drawImage(
+                  dotHot.canvas,
+                  px - drawHalf,
+                  by - drawHalf,
+                  drawSize,
+                  drawSize,
+                );
+              } else {
+                ctx.globalAlpha = Math.min(0.95, intensity * near * 0.96) * visFade;
+                ctx.drawImage(
+                  dotAdjacent.canvas,
+                  px - dotAdjacent.half,
+                  by - dotAdjacent.half,
+                  dotAdjacent.cssSize,
+                  dotAdjacent.cssSize,
+                );
+              }
+            } else {
+              ctx.globalAlpha = breath * fade;
+              ctx.drawImage(
+                dotCalm.canvas,
+                px - dotCalm.half,
+                by - dotCalm.half,
+                dotCalm.cssSize,
+                dotCalm.cssSize,
+              );
+            }
           }
         }
         ctx.globalAlpha = 1;
 
-        // Primary + forked fracture fissure polylines
-        if (phase === 'fracture') {
-          const ripProgress = Math.min(1, phaseTime / 0.15);
-          const flicker = 0.88 + 0.12 * Math.sin(elapsedSec * 52);
-          for (let b = 0; b < crackBranches.length; b++) {
-            const branchProgress =
-              b === 0 ? ripProgress : Math.max(0, (ripProgress - 0.35) / 0.65);
-            drawPolyline(
-              crackBranches[b],
-              branchProgress,
-              b === 0 ? flicker : flicker * 0.86,
-              b === 0 ? 1 : 0.72,
-            );
-          }
-        } else if (phase === 'heal') {
-          const fadeOut = Math.max(0, 1 - healProgress * 1.45);
-          for (let b = 0; b < crackBranches.length; b++) {
-            drawPolyline(
-              crackBranches[b],
-              1,
-              b === 0 ? fadeOut : fadeOut * 0.82,
-              b === 0 ? 1 : 0.72,
-            );
-          }
-
-          // Direction-matched perpendicular heal sweep from projMin -> projMax
-          const sweepProj = projMin + healProgress * (projMax - projMin);
-          const tangX = -faultDirY;
-          const tangY = faultDirX;
-          const originX = sweepProj * faultDirX;
-          const originY = sweepProj * faultDirY;
-          const centerT =
-            (width * 0.5 - originX) * tangX + (height * 0.5 - originY) * tangY;
-          const cx = originX + centerT * tangX;
-          const cy = originY + centerT * tangY;
-          const span = Math.hypot(width, height);
-          const x1 = cx - tangX * span;
-          const y1 = cy - tangY * span;
-          const x2 = cx + tangX * span;
-          const y2 = cy + tangY * span;
-          const edgeEnvelope = Math.sin(healProgress * Math.PI);
-
-          ctx.lineCap = 'round';
-          ctx.strokeStyle = `rgba(192, 132, 252, ${(0.36 * edgeEnvelope).toFixed(3)})`;
-          ctx.lineWidth = 8;
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-
-          ctx.strokeStyle = `rgba(245, 236, 255, ${(0.78 * edgeEnvelope).toFixed(3)})`;
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        }
-
-        // Escaping white-hot particle sparks (pre-baked Retina DPR sprite, zero shadowBlur)
+        // White-hot pixel sparks arcing cleanly downward with light gravity
         for (let i = sparks.length - 1; i >= 0; i--) {
           const sp = sparks[i];
           sp.life += dt;
@@ -666,8 +472,8 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
             sparks.splice(i, 1);
             continue;
           }
-          sp.vx *= Math.exp(-3.4 * dt);
-          sp.vy *= Math.exp(-3.4 * dt);
+          sp.vx *= Math.exp(-1.5 * dt);
+          sp.vy += SPARK_GRAVITY * dt;
           sp.x += sp.vx * dt;
           sp.y += sp.vy * dt;
 
@@ -698,6 +504,10 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       };
 
       const start = () => {
+        if (reduced) {
+          render(0);
+          return;
+        }
         if (!rafId && !document.hidden && inView) {
           lastTime = performance.now();
           rafId = requestAnimationFrame(loop);
