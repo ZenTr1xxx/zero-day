@@ -10,7 +10,16 @@ import {
 import { TERMINAL_TARGETS, type TerminalTarget } from '../data/content';
 import { ScrambleText, prefersReducedMotion } from '../utils/scramble';
 
-type TerminalStage = 'auth' | 'target' | 'confirm' | 'timing' | 'outcome';
+export type TerminalStage = 'auth' | 'target' | 'confirm' | 'timing' | 'outcome';
+
+export interface TerminalSimProps {
+  embedded?: boolean;
+  onStageChange?: (stage: TerminalStage) => void;
+  onInputFocusChange?: (focused: boolean) => void;
+  onActivityPulse?: (intensity: number) => void;
+  onKeyPress?: (code: string) => void;
+}
+
 type PatchPhase = 'idle' | 'patching' | 'patched';
 type TimerGroup =
   | 'timing-flash'
@@ -55,7 +64,13 @@ const CASCADE_BAR_LABELS: Record<1 | 2 | 3, string> = {
  * Supports both full keyboard typing and mouse/touch clicks (>=44px targets) at every step.
  * Timing Lock needle and numeric risk readout mutate DOM directly inside rAF (zero React setState per frame).
  */
-export function TerminalSim() {
+export function TerminalSim({
+  embedded = false,
+  onStageChange,
+  onInputFocusChange,
+  onActivityPulse,
+  onKeyPress,
+}: TerminalSimProps = {}) {
   const [stage, setStage] = useState<TerminalStage>('auth');
   const [operatorInput, setOperatorInput] = useState('');
   const [operatorName, setOperatorName] = useState('guest');
@@ -157,9 +172,24 @@ export function TerminalSim() {
     setLogs((prev) => [...prev.slice(-6), { id, tone, text }]);
   }, []);
 
+  const callbacksRef = useRef({
+    onStageChange,
+    onInputFocusChange,
+    onActivityPulse,
+    onKeyPress,
+  });
+  callbacksRef.current = {
+    onStageChange,
+    onInputFocusChange,
+    onActivityPulse,
+    onKeyPress,
+  };
+
   const enterStage = useCallback((next: TerminalStage) => {
     stepEnteredAtRef.current = performance.now();
     setStage(next);
+    callbacksRef.current.onStageChange?.(next);
+    callbacksRef.current.onActivityPulse?.(0.32);
   }, []);
 
   // Track whether terminal is visible in viewport so global Space never hijacks scrolling off-screen
@@ -563,6 +593,7 @@ export function TerminalSim() {
         setHits(1);
         hitstopUntilRef.current = now + HITSTOP_MS;
         setTimingFlash('hit');
+        callbacksRef.current.onActivityPulse?.(0.75);
         setTimingNote(
           'Lock 1/2 captured. Narrow window active for final confirmation.',
         );
@@ -583,6 +614,7 @@ export function TerminalSim() {
           'timing-hitstop',
         );
       } else {
+        callbacksRef.current.onActivityPulse?.(1.0);
         completeTimingLock('manual');
       }
     } else {
@@ -590,8 +622,10 @@ export function TerminalSim() {
       missesRef.current = nextMisses;
       setMisses(nextMisses);
       setTimingFlash('miss');
+      callbacksRef.current.onActivityPulse?.(0.22);
 
       if (nextMisses >= MAX_MISSES) {
+        callbacksRef.current.onActivityPulse?.(0.85);
         completeTimingLock('auto-misses');
       } else {
         setTimingNote(
@@ -686,6 +720,7 @@ export function TerminalSim() {
         setActivePatchStep(-1);
         setLiveRisk(step1Risk);
         appendLog(checks[0], 'accent');
+        callbacksRef.current.onActivityPulse?.(0.65);
       },
       480,
       'patch',
@@ -707,6 +742,7 @@ export function TerminalSim() {
         setActivePatchStep(-1);
         setLiveRisk(step2Risk);
         appendLog(checks[1], 'accent');
+        callbacksRef.current.onActivityPulse?.(0.75);
       },
       1020,
       'patch',
@@ -728,6 +764,7 @@ export function TerminalSim() {
         setActivePatchStep(-1);
         setLiveRisk(0);
         appendLog(checks[2], 'accent');
+        callbacksRef.current.onActivityPulse?.(0.85);
       },
       1560,
       'patch',
@@ -739,6 +776,7 @@ export function TerminalSim() {
         setPatchPhase('patched');
         setStatusFlipCount((c) => c + 1);
         appendLog('all 3 controls verified. perimeter hardened.', 'core');
+        callbacksRef.current.onActivityPulse?.(1.0);
         scheduleTimer(
           () => {
             newTargetBtnRef.current?.focus({ preventScroll: true });
@@ -781,6 +819,7 @@ export function TerminalSim() {
 
   // Keyboard shortcuts scoped to the terminal container
   const handleTerminalKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    callbacksRef.current.onKeyPress?.(e.code);
     if (e.repeat) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     const isTypingInput = tag === 'INPUT' || tag === 'TEXTAREA';
@@ -835,6 +874,7 @@ export function TerminalSim() {
         return;
       }
       e.preventDefault();
+      callbacksRef.current.onKeyPress?.(e.code);
       handleTimingStrike();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -861,11 +901,36 @@ export function TerminalSim() {
     <div
       ref={terminalRootRef}
       onKeyDown={handleTerminalKeyDown}
-      className="zd-console relative w-full max-w-[980px] overflow-hidden font-mono"
+      onFocusCapture={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') {
+          callbacksRef.current.onInputFocusChange?.(true);
+        }
+      }}
+      onBlurCapture={(e) => {
+        const next = e.relatedTarget as HTMLElement | null;
+        const staysInInput =
+          Boolean(next && terminalRootRef.current?.contains(next)) &&
+          (next?.tagName === 'INPUT' || next?.tagName === 'TEXTAREA');
+        if (!staysInInput) {
+          callbacksRef.current.onInputFocusChange?.(false);
+        }
+      }}
+      className={
+        embedded
+          ? 'zd-crt-screen-bg relative flex h-full w-full flex-col overflow-hidden font-mono'
+          : 'zd-console relative w-full max-w-[980px] overflow-hidden font-mono'
+      }
     >
       {/* Terminal Chrome Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22C55E]/18 bg-[#050B07]/60 px-4 py-3 text-xs sm:px-6">
-        <span translate="no" className="font-semibold text-[#EBF4EE]">
+      <div
+        className={
+          embedded
+            ? 'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#22C55E]/22 bg-[#040a06]/75 px-6 pt-3.5 pb-2.5 text-xs'
+            : 'flex flex-wrap items-center justify-between gap-2 border-b border-[#22C55E]/18 bg-[#050B07]/60 px-4 py-3 text-xs sm:px-6'
+        }
+      >
+        <span translate="no" className="zd-text-glow font-semibold text-[#EBF4EE]">
           zeroday@ops:~
         </span>
         <div className="flex items-center gap-4 text-[#96AD9E]">
@@ -878,11 +943,21 @@ export function TerminalSim() {
       </div>
 
       {/* Terminal Body */}
-      <div className="space-y-6 px-4 py-5 text-sm sm:p-6">
+      <div
+        className={
+          embedded
+            ? 'zd-crt-screen-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4 text-[13px]'
+            : 'space-y-6 px-4 py-5 text-sm sm:p-6'
+        }
+      >
         {/* Compact telemetry log */}
         <div
           aria-live="polite"
-          className="space-y-1 border-b border-[#22C55E]/18 pb-4 text-xs leading-relaxed"
+          className={
+            embedded
+              ? 'space-y-0.5 border-b border-[#22C55E]/20 pb-3 text-[11px] leading-relaxed'
+              : 'space-y-1 border-b border-[#22C55E]/18 pb-4 text-xs leading-relaxed'
+          }
         >
           {logs.map((entry) => (
             <div

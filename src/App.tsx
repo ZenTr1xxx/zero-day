@@ -9,7 +9,7 @@ import { CaseDrawer } from './components/CaseDrawer';
 import { CrtBoot } from './components/CrtBoot';
 import { ScopeForm } from './components/ScopeForm';
 import { TacticalReticle } from './components/TacticalReticle';
-import { TerminalSim } from './components/TerminalSim';
+import { TerminalStage } from './components/TerminalStage';
 import {
   CAPABILITIES,
   CASE_FILES,
@@ -269,7 +269,7 @@ export function App() {
             Interactive simulation
           </h2>
 
-          <TerminalSim />
+          <TerminalStage />
         </section>
 
         {/* CAPABILITIES SECTION — Asymmetric 4/8 sticky-rail, unboxed hairline rows */}
