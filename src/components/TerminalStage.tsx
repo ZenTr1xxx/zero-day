@@ -169,7 +169,7 @@ export function TerminalStage() {
   const show3D = canUse3D && userPrefers3D;
 
   return (
-    <div className="space-y-4">
+    <div className="relative z-[31] space-y-4">
       {show3D ? (
         <Suspense
           fallback={

@@ -4,8 +4,9 @@ dist/
 dist-ssr/
 *.local
 
-# Temporary brainstorm mockups (never commit or import)
+# Temporary brainstorm mockups & blender bake scratch (never commit or import)
 .superpowers/
+.tmp_blender_bake/
 
 # Logs & OS
 logs

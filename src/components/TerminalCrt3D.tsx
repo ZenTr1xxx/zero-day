@@ -1,4 +1,10 @@
-import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type RefObject,
+} from 'react';
 import * as THREE from 'three';
 import {
   CSS3DObject,
@@ -6,13 +12,15 @@ import {
 } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import type { TerminalStage } from './TerminalSim';
 import {
-  buildCrtTerminalRig,
   CRT_SCREEN_CENTER_Y,
   CRT_SCREEN_HEIGHT,
   CRT_SCREEN_WIDTH,
   CRT_SCREEN_Z,
+  loadCrtTerminalRig,
+  type CrtTerminalRig,
 } from '../three/crtChassis';
 import { buildCrtGlassDome } from '../three/crtGlassShader';
+import { createStudioEnvironment } from '../three/crtStudioEnv';
 import { prefersReducedMotion } from '../utils/scramble';
 
 export interface CrtHardwareBridge {
@@ -28,18 +36,19 @@ export interface TerminalCrt3DProps {
   onWebGLFailure: () => void;
 }
 
-const CAMERA_FOV = 34;
+const CAMERA_FOV = 33;
 const DEG2RAD = Math.PI / 180;
 
-// Visual bounding extent of the full VT100 terminal + keyboard + ±9deg yaw clearance
-const RIG_FIT_WIDTH = 1040;
-const RIG_FIT_HEIGHT = 860;
-const RIG_TARGET_Y = 38;
+// Bounding fit for the full Blender VT100 monitor + sculpted keyboard + ±13.5deg yaw sweep
+const RIG_FIT_WIDTH = 1090;
+const RIG_FIT_HEIGHT = 890;
+const RIG_TARGET_Y = 26;
+const CAMERA_ELEVATION_OFFSET = 105;
 
 /**
- * Computes camera Z distance so the full 3D CRT chassis + keyboard fits cleanly
- * inside the viewport width & height without horizontal clipping on 768px-1440px+,
- * while sitting near 1:1 CSS pixel scale on >= 1100px desktops.
+ * Computes responsive camera Z distance so the full 3D CRT mainframe + keyboard
+ * fits cleanly without horizontal clipping across 768px-1440px+ viewports while
+ * preserving crisp 1:1 CSS3D scale on desktop.
  */
 function computeCameraDistance(viewW: number, viewH: number): number {
   const aspect = Math.max(0.5, viewW / Math.max(1, viewH));
@@ -47,17 +56,17 @@ function computeCameraDistance(viewW: number, viewH: number): number {
   const tanHalfV = Math.tan(vFovRad / 2);
   const tanHalfH = tanHalfV * aspect;
 
-  // Distance needed to fit full rig height and full rig width (with keyboard front at z=+290)
-  const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 190;
-  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 210;
-  return Math.max(distForH, distForW, 1320);
+  const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 210;
+  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 220;
+  return Math.max(distForH, distForW, 1360);
 }
 
 /**
  * Lazy-loaded lightweight Three.js 3D vintage CRT terminal stage.
- * Stacks a transparent WebGLRenderer (pointer-events: none) over a 1:1-scaled
- * CSS3DRenderer so the live interactive TerminalSim DOM shines through the
- * depth-tested bezel aperture behind a convex 3D glass dome.
+ * Renders the Blender-sculpted, Cycles-AO-baked mainframe chassis (.glb) +
+ * PBR studio softbox IBL + 1-draw-call sculpted labeled keyboard + convex 3D
+ * glass dome in a transparent WebGLRenderer stacked over a 1:1 CSS3DRenderer
+ * hosting the live interactive TerminalSim DOM.
  */
 export default function TerminalCrt3D({
   screenHostEl,
@@ -71,12 +80,16 @@ export default function TerminalCrt3D({
   const glLayerRef = useRef<HTMLDivElement | null>(null);
   const onFailureRef = useRef(onWebGLFailure);
   onFailureRef.current = onWebGLFailure;
+  const [rigReady, setRigReady] = useState(false);
 
   useEffect(() => {
     const container = stageContainerRef.current;
     const cssHost = cssLayerRef.current;
     const glHost = glLayerRef.current;
     if (!container || !cssHost || !glHost) return;
+
+    const abortController = new AbortController();
+    let disposed = false;
 
     // 1. Create WebGLRenderer safely (automatic fallback if unavailable)
     let glRenderer: THREE.WebGLRenderer;
@@ -96,7 +109,7 @@ export default function TerminalCrt3D({
     glRenderer.setClearColor(0x000000, 0);
     glRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     glRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-    glRenderer.toneMappingExposure = 1.12;
+    glRenderer.toneMappingExposure = 0.94;
 
     const glCanvas = glRenderer.domElement;
     glCanvas.style.position = 'absolute';
@@ -107,7 +120,7 @@ export default function TerminalCrt3D({
     glCanvas.setAttribute('aria-hidden', 'true');
     glHost.appendChild(glCanvas);
 
-    // 2. Create CSS3DRenderer behind the WebGL canvas (1:1 CSS pixel scale)
+    // 2. Create CSS3DRenderer behind the WebGL canvas (strict 1:1 CSS pixel scale)
     const cssRenderer = new CSS3DRenderer();
     const cssDom = cssRenderer.domElement;
     cssDom.style.position = 'absolute';
@@ -118,46 +131,34 @@ export default function TerminalCrt3D({
     cssDom.style.overflow = 'hidden';
     cssHost.appendChild(cssDom);
 
-    // 3. Build WebGL & CSS3D scenes sharing the exact same camera & root transform
+    // 3. Build WebGL & CSS3D scenes with custom dark-studio softbox IBL
     const glScene = new THREE.Scene();
     const cssScene = new THREE.Scene();
+    const studioEnv = createStudioEnvironment(glRenderer);
+    glScene.environment = studioEnv;
 
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 10, 80, 4800);
-    camera.position.set(0, RIG_TARGET_Y + 34, 1520);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 16 / 10, 80, 5200);
+    camera.position.set(0, RIG_TARGET_Y + CAMERA_ELEVATION_OFFSET, 1540);
     camera.lookAt(0, RIG_TARGET_Y, 0);
 
-    // Lightweight 3-point + dual-edge rim studio lighting (zero shadow maps)
-    const hemiLight = new THREE.HemisphereLight(0xe4f2e8, 0x0e1a12, 1.15);
-    glScene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xf3faf5, 1.75);
-    keyLight.position.set(-560, 740, 880);
+    // Balanced studio rim lighting paired with PMREM IBL (zero shadow maps)
+    const keyLight = new THREE.DirectionalLight(0xeef7f1, 1.45);
+    keyLight.position.set(-620, 780, 840);
     glScene.add(keyLight);
 
-    const rightRimLight = new THREE.DirectionalLight(0x9be2b6, 1.15);
-    rightRimLight.position.set(820, 340, -280);
-    glScene.add(rightRimLight);
-
-    const leftRimLight = new THREE.DirectionalLight(0x88cba2, 0.95);
-    leftRimLight.position.set(-820, 280, -220);
+    const leftRimLight = new THREE.DirectionalLight(0xbbe8cc, 1.1);
+    leftRimLight.position.set(-900, 360, -240);
     glScene.add(leftRimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xb2c8ba, 0.52);
-    fillLight.position.set(360, -200, 680);
+    const rightRimLight = new THREE.DirectionalLight(0xa3d4b5, 0.85);
+    rightRimLight.position.set(860, 300, -280);
+    glScene.add(rightRimLight);
+
+    const fillLight = new THREE.DirectionalLight(0x9bb0a3, 0.35);
+    fillLight.position.set(340, -160, 720);
     glScene.add(fillLight);
 
-    // 4. Procedural 3D CRT terminal chassis + convex 3D glass dome
-    const rig = buildCrtTerminalRig();
-    const glassDome = buildCrtGlassDome(
-      CRT_SCREEN_WIDTH - 4,
-      CRT_SCREEN_HEIGHT - 4,
-      26,
-    );
-    glassDome.mesh.position.set(0, CRT_SCREEN_CENTER_Y, CRT_SCREEN_Z + 2);
-    rig.rootGroup.add(glassDome.mesh);
-    glScene.add(rig.rootGroup);
-
-    // 5. Mount the single persistent TerminalSim portal host into CSS3DObject at 1:1 scale
+    // 4. Mount single persistent TerminalSim portal host into CSS3DObject at 1:1 scale
     const prevHostStyle = {
       width: screenHostEl.style.width,
       height: screenHostEl.style.height,
@@ -167,18 +168,18 @@ export default function TerminalCrt3D({
     };
     screenHostEl.style.width = `${CRT_SCREEN_WIDTH}px`;
     screenHostEl.style.height = `${CRT_SCREEN_HEIGHT}px`;
-    screenHostEl.style.borderRadius = '24px';
+    screenHostEl.style.borderRadius = '28px';
     screenHostEl.style.overflow = 'hidden';
     screenHostEl.style.pointerEvents = 'auto';
 
     const cssRootGroup = new THREE.Group();
     const cssScreenObj = new CSS3DObject(screenHostEl);
-    cssScreenObj.position.copy(rig.screenCenter);
+    cssScreenObj.position.set(0, CRT_SCREEN_CENTER_Y, CRT_SCREEN_Z);
     cssScreenObj.scale.set(1, 1, 1);
     cssRootGroup.add(cssScreenObj);
     cssScene.add(cssRootGroup);
 
-    // 6. Measure stage exclusively via ResizeObserver (never getBoundingClientRect inside rAF)
+    // 5. Measure stage exclusively via ResizeObserver (never getBoundingClientRect inside rAF)
     let stageWidth = Math.max(320, container.clientWidth);
     let stageHeight = Math.max(320, container.clientHeight);
     let stageRectCache = container.getBoundingClientRect();
@@ -188,7 +189,7 @@ export default function TerminalCrt3D({
       stageHeight = Math.max(320, h);
       camera.aspect = stageWidth / stageHeight;
       camera.position.z = computeCameraDistance(stageWidth, stageHeight);
-      camera.position.y = RIG_TARGET_Y + 34;
+      camera.position.y = RIG_TARGET_Y + CAMERA_ELEVATION_OFFSET;
       camera.lookAt(0, RIG_TARGET_Y, 0);
       camera.updateProjectionMatrix();
 
@@ -205,17 +206,19 @@ export default function TerminalCrt3D({
     });
     ro.observe(container);
 
-    // Keep cached rect fresh on scroll/resize for pointer normalization without reading layout in rAF
     const refreshRect = () => {
       stageRectCache = container.getBoundingClientRect();
     };
     window.addEventListener('scroll', refreshRect, { passive: true });
     window.addEventListener('resize', refreshRect, { passive: true });
 
-    // 7. Pointer tracking (cursor right -> rotate right; cursor up -> tilt up)
+    // 6. Pointer tracking (cursor right -> rotates right; cursor up -> tilts up)
+    let pointerActive = false;
     let targetNormX = 0;
     let targetNormY = 0;
-    let currentRotY = 0;
+    // Gentle resting 3D studio presence (-3.2 deg yaw) so bulky rear depth reads even before hover
+    const REST_YAW_RAD = -3.2 * DEG2RAD;
+    let currentRotY = prefersReducedMotion() ? 0 : REST_YAW_RAD;
     let currentRotX = 0;
     let pulseEnergy = 0;
 
@@ -223,6 +226,7 @@ export default function TerminalCrt3D({
       if (e.pointerType === 'touch') return;
       const rect = stageRectCache;
       if (rect.width <= 0 || rect.height <= 0) return;
+      pointerActive = true;
       const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
       targetNormX = Math.max(-1, Math.min(1, nx));
@@ -230,6 +234,7 @@ export default function TerminalCrt3D({
     };
 
     const handlePointerLeave = () => {
+      pointerActive = false;
       targetNormX = 0;
       targetNormY = 0;
     };
@@ -237,31 +242,29 @@ export default function TerminalCrt3D({
     container.addEventListener('pointermove', handlePointerMove, { passive: true });
     container.addEventListener('pointerleave', handlePointerLeave, { passive: true });
 
-    // Expose zero-re-render imperative bridge for TerminalSim hardware reactions
-    bridgeRef.current = {
-      pulse: (intensity: number) => {
-        pulseEnergy = Math.min(1.15, Math.max(pulseEnergy, intensity));
-      },
-      dipKey: (code: string) => {
-        rig.triggerKeyDip(code);
-      },
-    };
-
-    // 8. Handle WebGL context loss gracefully by falling back to Flat CRT mode
+    // 7. Handle WebGL context loss gracefully
     const handleContextLost = (e: Event) => {
       e.preventDefault();
       onFailureRef.current();
     };
     glCanvas.addEventListener('webglcontextlost', handleContextLost, false);
 
-    // 9. Lifecycle guards: IntersectionObserver + visibilitychange + reduced motion
+    // 8. Load Blender-sculpted GLB rig + mount bulging convex 3D glass dome
+    let rig: CrtTerminalRig | null = null;
+    const glassDome = buildCrtGlassDome(
+      CRT_SCREEN_WIDTH - 4,
+      CRT_SCREEN_HEIGHT - 4,
+      28,
+    );
+    glassDome.mesh.position.set(0, CRT_SCREEN_CENTER_Y, CRT_SCREEN_Z + 2);
+
     let isVisible = true;
     let isTabHidden = document.hidden;
     let rafId = 0;
     let lastTime = performance.now();
 
     const startLoop = () => {
-      if (rafId !== 0 || !isVisible || isTabHidden) return;
+      if (rafId !== 0 || !isVisible || isTabHidden || !rig || disposed) return;
       lastTime = performance.now();
       rafId = requestAnimationFrame(tick);
     };
@@ -275,7 +278,7 @@ export default function TerminalCrt3D({
 
     const tick = (now: number) => {
       rafId = 0;
-      if (!isVisible || isTabHidden) return;
+      if (!isVisible || isTabHidden || !rig || disposed) return;
 
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
@@ -285,26 +288,27 @@ export default function TerminalCrt3D({
       const inputFocused = inputFocusedRef.current;
 
       // Gameplay comfort mode:
-      // - Normal hover: ±11 deg yaw, ±5.2 deg pitch
+      // - Normal hover: ±13.5 deg yaw, ±5.5 deg pitch
       // - Focused input: ±2.5 deg yaw, ±1.5 deg pitch
-      // - Active Timing Lock: smoothly centers near 0 deg (±1 deg max)
-      let maxYawDeg = 11.0;
-      let maxPitchDeg = 5.2;
+      // - Active Timing Lock: smoothly centers near 0 deg (±0.8 deg max)
+      let desiredRotY = 0;
+      let desiredRotX = 0;
       if (reduced) {
-        maxYawDeg = 0;
-        maxPitchDeg = 0;
+        desiredRotY = 0;
+        desiredRotX = 0;
       } else if (stage === 'timing') {
-        maxYawDeg = 1.0;
-        maxPitchDeg = 0.6;
+        desiredRotY = pointerActive ? targetNormX * 0.8 * DEG2RAD : 0;
+        desiredRotX = pointerActive ? targetNormY * 0.5 * DEG2RAD : 0;
       } else if (inputFocused) {
-        maxYawDeg = 2.5;
-        maxPitchDeg = 1.5;
+        desiredRotY = pointerActive ? targetNormX * 2.5 * DEG2RAD : 0;
+        desiredRotX = pointerActive ? targetNormY * 1.5 * DEG2RAD : 0;
+      } else if (pointerActive) {
+        desiredRotY = targetNormX * 16.0 * DEG2RAD;
+        desiredRotX = targetNormY * 5.8 * DEG2RAD;
+      } else {
+        desiredRotY = REST_YAW_RAD;
+        desiredRotX = 0;
       }
-
-      // Cursor right (+targetNormX) -> positive Y rotation (turns right cleanly)
-      // Cursor up (-targetNormY) -> slight negative X rotation (tilts upward)
-      const desiredRotY = targetNormX * maxYawDeg * DEG2RAD;
-      const desiredRotX = targetNormY * maxPitchDeg * DEG2RAD;
 
       const damp = 1 - Math.exp(-6.5 * dt);
       currentRotY += (desiredRotY - currentRotY) * damp;
@@ -321,20 +325,22 @@ export default function TerminalCrt3D({
         if (pulseEnergy < 0.003) pulseEnergy = 0;
       }
 
-      // Update green inner-bezel phosphor bounce light + power LED glow
-      const idleHum = reduced ? 0 : Math.sin(now * 0.0032) * 0.08;
-      rig.bounceLight.intensity = 2.6 + idleHum + pulseEnergy * 2.2;
-      rig.ledMaterial.color.setHex(pulseEnergy > 0.35 ? 0xecfff2 : 0x4ade80);
+      // Reactive emerald inner-bezel bounce light + power LED jewel glow
+      const idleHum = reduced ? 0 : Math.sin(now * 0.0032) * 0.1;
+      rig.bounceLight.intensity = 3.2 + idleHum + pulseEnergy * 2.8;
+      for (const ledMat of rig.ledMaterials) {
+        ledMat.emissiveIntensity = 2.2 + pulseEnergy * 2.4;
+        ledMat.color.setHex(pulseEnergy > 0.35 ? 0xecfff2 : 0x4ade80);
+      }
 
-      // Update 3D keycap spring depression
+      // Smooth physical keycap spring depression on typing
       rig.updateKeyDips(dt);
 
-      // Update convex CRT glass dome shader uniforms
+      // Convex 3D CRT glass dome uniforms
       glassDome.uniforms.uTime.value = now * 0.001;
       glassDome.uniforms.uPulse.value = pulseEnergy;
       glassDome.uniforms.uReducedMotion.value = reduced ? 1 : 0;
 
-      // Render both synchronized layers
       cssRenderer.render(cssScene, camera);
       glRenderer.render(glScene, camera);
 
@@ -365,12 +371,43 @@ export default function TerminalCrt3D({
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Initial synchronous frame + loop start
-    cssRenderer.render(cssScene, camera);
-    glRenderer.render(glScene, camera);
-    startLoop();
+    loadCrtTerminalRig(abortController.signal)
+      .then((loadedRig) => {
+        if (disposed) {
+          loadedRig.dispose();
+          return;
+        }
+        rig = loadedRig;
+        rig.rootGroup.add(glassDome.mesh);
+        rig.rootGroup.rotation.y = currentRotY;
+        cssRootGroup.rotation.y = currentRotY;
+        glScene.add(rig.rootGroup);
+
+        bridgeRef.current = {
+          pulse: (intensity: number) => {
+            pulseEnergy = Math.min(1.15, Math.max(pulseEnergy, intensity));
+          },
+          dipKey: (code: string) => {
+            rig?.triggerKeyDip(code);
+          },
+        };
+
+        // First synchronous frame + reveal smoothly
+        cssRenderer.render(cssScene, camera);
+        glRenderer.render(glScene, camera);
+        setRigReady(true);
+        startLoop();
+      })
+      .catch((err) => {
+        if (disposed || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        onFailureRef.current();
+      });
 
     return () => {
+      disposed = true;
+      abortController.abort();
       stopLoop();
       bridgeRef.current = null;
 
@@ -397,7 +434,8 @@ export default function TerminalCrt3D({
       screenHostEl.style.position = '';
 
       glassDome.dispose();
-      rig.dispose();
+      rig?.dispose();
+      studioEnv.dispose();
       glRenderer.dispose();
 
       if (glCanvas.parentNode === glHost) {
@@ -412,7 +450,9 @@ export default function TerminalCrt3D({
   return (
     <div
       ref={stageContainerRef}
-      className="relative mx-auto h-[620px] w-full max-w-[1140px] sm:h-[670px] lg:h-[740px]"
+      className={`relative mx-auto h-[630px] w-full max-w-[1140px] transition-opacity duration-300 sm:h-[680px] lg:h-[760px] ${
+        rigReady ? 'opacity-100' : 'opacity-0'
+      }`}
     >
       {/* Layer 1: 1:1 CSS3DRenderer hosting the live interactive TerminalSim DOM */}
       <div ref={cssLayerRef} className="absolute inset-0 z-10" />

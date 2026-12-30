@@ -114,7 +114,7 @@ export function App() {
       <CrtBoot onSettled={handleBootSettled} />
 
       {/* Quiet Single-Line Sticky Header (opaque dark fill, NO backdrop-filter) */}
-      <header className="sticky top-0 z-20 border-b border-[#22C55E]/18 bg-[#050B07]/95">
+      <header className="sticky top-0 z-[35] border-b border-[#22C55E]/18 bg-[#050B07]/95">
         <div className="mx-auto flex h-16 max-w-[1180px] items-center justify-between gap-6 px-5 sm:px-8">
           <a
             href="#top"
@@ -171,7 +171,7 @@ export function App() {
         aria-label="Mobile navigation"
         aria-hidden={!mobileMenuOpen}
         inert={!mobileMenuOpen}
-        className={`zd-mobile-drawer fixed inset-x-0 top-16 bottom-0 z-20 flex flex-col bg-[#050B07] px-5 py-8 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-8 md:hidden ${
+        className={`zd-mobile-drawer fixed inset-x-0 top-16 bottom-0 z-[34] flex flex-col bg-[#050B07] px-5 py-8 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:px-8 md:hidden ${
           mobileMenuOpen
             ? 'pointer-events-auto translate-y-0 opacity-100'
             : 'pointer-events-none -translate-y-3 opacity-0'
@@ -203,7 +203,7 @@ export function App() {
       </nav>
 
       {/* Main Content */}
-      <main id="main-content" className="relative z-10">
+      <main id="main-content" className="relative">
         {/* HERO SECTION: Full-bleed right-weighted stage on lg+, dedicated unobstructed stage below CTAs on < lg */}
         <section
           id="top"
