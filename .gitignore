@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Temporary brainstorm mockups (never commit or import)
+.superpowers/
+
+# Logs & OS
+logs
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
