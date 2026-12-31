@@ -357,7 +357,7 @@ export default function TerminalCrt3D({
           stopLoop();
         }
       },
-      { rootMargin: '120px' },
+      { rootMargin: '0px' },
     );
     io.observe(container);
 

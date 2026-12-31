@@ -16,6 +16,13 @@ interface Spark {
   scale: number;
 }
 
+interface DirtyRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 type CyclePhase = 'calm' | 'crack' | 'heal';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -27,14 +34,20 @@ const CRACK_ZIP_SEC = 0.56;
 const CRACK_HOLD_SEC = 0.45;
 const CRACK_TOTAL_SEC = CRACK_ZIP_SEC + CRACK_HOLD_SEC;
 const HEAL_TOTAL_SEC = 0.88;
-const SPARK_INTERVAL_SEC = 0.022;
+const SPARK_INTERVAL_SEC = 0.024;
 const SPARK_GRAVITY = 215;
+
+// Desktop wrapper starts at 34% width of the Hero section so the quiet left
+// editorial column is never allocated, cleared, or composited.
+const DESKTOP_LEFT_FRAC = 0.34;
+const DESKTOP_SPAN_FRAC = 1 - DESKTOP_LEFT_FRAC;
+const CALM_BASE_ALPHA = 0.245;
 
 /**
  * Hero Centerpiece — Pure Dot-Matrix Perimeter Fracture (#3).
- * Pre-baked Retina DPR rounded-square sprites with zero ctx.shadowBlur in rAF.
- * Calm breathing matrix -> jagged vertical-diagonal pixel fissure pushing dot columns
- * apart + gravity pixel sparks -> organic row-by-row self-heal back into neat alignment.
+ * Pre-renders the calm dot-matrix wall ONCE into an offscreen backing canvas and
+ * restores only the narrow dirty bounding box around the active crack + sparks.
+ * Calm breathing runs via pure GPU compositor opacity (zero per-frame canvas draws).
  */
 export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
   function PerimeterFracture(_props, ref) {
@@ -62,8 +75,9 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           }
           const ox = clientX - rect.left;
           const oy = clientY - rect.top;
-          // On desktop full-bleed Hero, leave the quiet left editorial column non-reactive
-          if (rect.width >= 1024 && ox < rect.width * 0.42) {
+          const isDesktopViewport = window.matchMedia('(min-width: 1024px)').matches;
+          // On desktop, keep the quiet left feather zone non-reactive (~42% of hero width)
+          if (isDesktopViewport && ox < rect.width * 0.12) {
             return;
           }
           igniteRef.current({ x: ox, y: oy });
@@ -78,7 +92,12 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       const ctx = canvas.getContext('2d', { alpha: true });
       if (!ctx) return;
 
+      const calmCache = document.createElement('canvas');
+      const calmCtx = calmCache.getContext('2d', { alpha: true });
+      if (!calmCtx) return;
+
       const reduced = prefersReducedMotion();
+      const desktopMq = window.matchMedia('(min-width: 1024px)');
 
       let dotCalm: BakedSprite;
       let dotAdjacent: BakedSprite;
@@ -124,11 +143,12 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
 
       let width = 0;
       let height = 0;
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap DPR at 1.5 to cut Retina fill-rate by 44% while staying razor-sharp
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       rebuildSprites(dpr);
 
       // Grid geometry cached on resize (zero per-frame allocations)
-      let isDesktop = false;
+      let isDesktop = desktopMq.matches;
       let step = 14;
       let cols = 0;
       let rows = 0;
@@ -147,21 +167,89 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       let cycleCount = 0;
       let elapsedSec = 0;
       let inView = true;
+      let prevDirty: DirtyRect | null = null;
+      let lastAppliedOpacity = -1;
+
+      const setCanvasOpacity = (alpha: number) => {
+        const quantized = Math.round(alpha * 200) / 200;
+        if (quantized !== lastAppliedOpacity) {
+          lastAppliedOpacity = quantized;
+          canvas.style.opacity = String(quantized);
+        }
+      };
+
+      const bakeCalmLayer = (w: number, h: number) => {
+        calmCache.width = canvas.width;
+        calmCache.height = canvas.height;
+        calmCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        calmCtx.clearRect(0, 0, w, h);
+
+        for (let r = 0; r < rows; r++) {
+          const by = offsetY + r * step;
+          const rowBase = r * cols;
+          for (let c = 0; c < cols; c++) {
+            const fade = baseFades[rowBase + c];
+            if (fade <= 0) continue;
+            const px = offsetX + c * step;
+            calmCtx.globalAlpha = CALM_BASE_ALPHA * fade;
+            calmCtx.drawImage(
+              dotCalm.canvas,
+              px - dotCalm.half,
+              by - dotCalm.half,
+              dotCalm.cssSize,
+              dotCalm.cssSize,
+            );
+          }
+        }
+        calmCtx.globalAlpha = 1;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.globalAlpha = 1;
+        ctx.drawImage(calmCache, 0, 0, w, h);
+        prevDirty = null;
+      };
+
+      const restoreDirtyRect = (dirty: DirtyRect) => {
+        const sx = Math.max(0, Math.floor(dirty.x * dpr));
+        const sy = Math.max(0, Math.floor(dirty.y * dpr));
+        const ex = Math.min(calmCache.width, Math.ceil((dirty.x + dirty.w) * dpr));
+        const ey = Math.min(calmCache.height, Math.ceil((dirty.y + dirty.h) * dpr));
+        const sw = ex - sx;
+        const sh = ey - sy;
+        if (sw <= 0 || sh <= 0) return;
+
+        const dx = sx / dpr;
+        const dy = sy / dpr;
+        const dw = sw / dpr;
+        const dh = sh / dpr;
+        ctx.clearRect(dx, dy, dw, dh);
+        ctx.globalAlpha = 1;
+        ctx.drawImage(calmCache, sx, sy, sw, sh, dx, dy, dw, dh);
+      };
 
       const buildGrid = (w: number, h: number) => {
-        isDesktop = w >= 1024;
+        isDesktop = desktopMq.matches;
         step = isDesktop ? 14 : 13;
         cols = Math.max(6, Math.floor(w / step));
         rows = Math.max(6, Math.floor(h / step));
         offsetX = (w - (cols - 1) * step) * 0.5;
         offsetY = (h - (rows - 1) * step) * 0.5;
 
-        minActiveCol = isDesktop
-          ? Math.max(1, Math.floor(cols * 0.5))
-          : Math.max(1, Math.floor(cols * 0.14));
-        maxActiveCol = isDesktop
-          ? Math.min(cols - 2, Math.floor(cols * 0.91))
-          : Math.min(cols - 2, Math.floor(cols * 0.86));
+        if (isDesktop) {
+          // Canvas spans [DESKTOP_LEFT_FRAC..1.0] of Hero width
+          minActiveCol = Math.max(
+            1,
+            Math.floor(cols * ((0.5 - DESKTOP_LEFT_FRAC) / DESKTOP_SPAN_FRAC)),
+          );
+          maxActiveCol = Math.min(
+            cols - 2,
+            Math.floor(cols * ((0.91 - DESKTOP_LEFT_FRAC) / DESKTOP_SPAN_FRAC)),
+          );
+        } else {
+          minActiveCol = Math.max(1, Math.floor(cols * 0.14));
+          maxActiveCol = Math.min(cols - 2, Math.floor(cols * 0.86));
+        }
+
         if (maxActiveCol <= minActiveCol) {
           minActiveCol = 1;
           maxActiveCol = Math.max(2, cols - 2);
@@ -186,12 +274,12 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
             const bx = offsetX + c * step;
             let fade: number;
             if (isDesktop) {
-              // Feathered dot-matrix wall across right half; clear quiet space behind left headline
-              const nx = bx / w;
-              const leftWallFade = smoothstep(0.38, 0.54, nx);
-              const rightFade = smoothstep(0, Math.min(92, w * 0.08), w - bx);
+              // Map canvas-local X back to full-hero normalized X for seamless feathering
+              const heroNx = DESKTOP_LEFT_FRAC + (bx / w) * DESKTOP_SPAN_FRAC;
+              const leftWallFade = smoothstep(0.38, 0.54, heroNx);
+              const rightFade = smoothstep(0, Math.min(92, w * 0.12), w - bx);
               const radialDist = Math.hypot(
-                (bx - w * 0.71) / (w * 0.36),
+                (heroNx - 0.71) / 0.36,
                 (by - h * 0.5) / (h * 0.56),
               );
               const radialSoft = 1 - 0.32 * smoothstep(0.45, 1.15, radialDist);
@@ -207,6 +295,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
 
         baseFades = nextFades;
         crackCols = new Int16Array(rows).fill(-100);
+        bakeCalmLayer(w, h);
       };
 
       const stepColumn = (c: number, dir: number, driftBias: number): number => {
@@ -227,7 +316,6 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
         const path = new Int16Array(rows);
         const activeSpan = Math.max(4, maxActiveCol - minActiveCol);
         const dir = cycleCount % 2 === 0 ? 1 : -1;
-        // Scale diagonal drift so both short mobile and tall desktop walls stay inside active bounds
         const driftBias = isDesktop ? 0.44 : 0.62;
 
         if (origin) {
@@ -280,8 +368,8 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
             scale: 0.75 + Math.random() * 0.55,
           });
         }
-        if (sparks.length > 96) {
-          sparks.splice(0, sparks.length - 96);
+        if (sparks.length > 84) {
+          sparks.splice(0, sparks.length - 84);
         }
       };
 
@@ -292,6 +380,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
         phaseTime = 0;
         sparkAccum = 0;
         generateCrackPath(origin);
+        setCanvasOpacity(1);
 
         if (origin) {
           const seedRow = Math.max(
@@ -308,11 +397,12 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       const resize = (w: number, h: number) => {
         const nextW = Math.max(1, Math.floor(w));
         const nextH = Math.max(1, Math.floor(h));
-        const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+        const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
         if (
           Math.abs(nextW - width) < 2 &&
           Math.abs(nextH - height) < 2 &&
-          nextDpr === dpr
+          nextDpr === dpr &&
+          isDesktop === desktopMq.matches
         ) {
           return;
         }
@@ -367,24 +457,60 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           phaseTime = 0;
         }
 
-        ctx.clearRect(0, 0, width, height);
+        // Fast path: pure calm state with no remaining sparks — zero pixel writes!
+        if (phase === 'calm' && sparks.length === 0) {
+          if (prevDirty) {
+            restoreDirtyRect(prevDirty);
+            prevDirty = null;
+          }
+          if (reduced) {
+            setCanvasOpacity(1);
+          } else {
+            // Subtle GPU-composited breathing wave with zero canvas redraw cost
+            setCanvasOpacity(0.84 + 0.16 * Math.sin(elapsedSec * 1.9));
+          }
+          return;
+        }
 
-        const zipProgress =
-          phase === 'crack' ? Math.min(1, phaseTime / CRACK_ZIP_SEC) : 0;
-        const healProgress =
-          phase === 'heal' ? Math.min(1, phaseTime / HEAL_TOTAL_SEC) : 0;
-        const holdHum =
-          phase === 'crack' && phaseTime > CRACK_ZIP_SEC
-            ? 0.94 + 0.06 * Math.sin((phaseTime - CRACK_ZIP_SEC) * 18)
-            : 1;
-        const invRows = 1 / Math.max(1, rows - 1);
+        setCanvasOpacity(1);
 
-        for (let r = 0; r < rows; r++) {
-          const rowNorm = r * invRows;
-          const cc = crackCols[r];
-          let intensity = 0;
+        // Restore ONLY the previous frame's active crack + spark bounding box
+        if (prevDirty) {
+          restoreDirtyRect(prevDirty);
+        }
 
-          if (cc >= 0) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+
+        const includeRect = (x0: number, y0: number, x1: number, y1: number) => {
+          if (x0 < minX) minX = x0;
+          if (y0 < minY) minY = y0;
+          if (x1 > maxX) maxX = x1;
+          if (y1 > maxY) maxY = y1;
+        };
+
+        if (phase === 'crack' || phase === 'heal') {
+          const zipProgress =
+            phase === 'crack' ? Math.min(1, phaseTime / CRACK_ZIP_SEC) : 0;
+          const healProgress =
+            phase === 'heal' ? Math.min(1, phaseTime / HEAL_TOTAL_SEC) : 0;
+          const holdHum =
+            phase === 'crack' && phaseTime > CRACK_ZIP_SEC
+              ? 0.94 + 0.06 * Math.sin((phaseTime - CRACK_ZIP_SEC) * 18)
+              : 1;
+          const invRows = 1 / Math.max(1, rows - 1);
+          const clearHalfX = 3.5 * step;
+          const rowHalfY = step * 0.5;
+          const hotPad = dotHot.half + 2;
+
+          for (let r = 0; r < rows; r++) {
+            const rowNorm = r * invRows;
+            const cc = crackCols[r];
+            if (cc < 0) continue;
+
+            let intensity = 0;
             if (phase === 'crack') {
               const reveal = zipProgress * 1.12;
               if (rowNorm <= reveal) {
@@ -392,33 +518,43 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
                 intensity = Math.min(1, tipLead) * holdHum;
               }
             } else if (phase === 'heal') {
-              // Organic row-by-row cooling from top to bottom (zero wiper bar)
               const rowCool = healProgress * 1.32 - rowNorm * 0.32;
               intensity = Math.max(0, Math.min(1, 1 - rowCool));
             }
-          }
 
-          const by = offsetY + r * step;
-          const rowBase = r * cols;
+            if (intensity <= 0.01) continue;
 
-          for (let c = 0; c < cols; c++) {
-            const fade = baseFades[rowBase + c];
-            if (fade <= 0) continue;
+            const by = offsetY + r * step;
+            const ccX = offsetX + cc * step;
+            const clearX0 = Math.max(0, ccX - clearHalfX);
+            const clearX1 = Math.min(width, ccX + clearHalfX);
+            const clearY0 = Math.max(0, by - rowHalfY);
+            const clearY1 = Math.min(height, by + rowHalfY);
 
-            const dist = Math.abs(c - cc);
-            let px = offsetX + c * step;
-            const breath =
-              0.18 + 0.075 * Math.sin(elapsedSec * 2.1 + c * 0.3 + r * 0.22);
+            // Part the fissure cleanly so ProbeField remains visible inside the crack
+            ctx.clearRect(clearX0, clearY0, clearX1 - clearX0, clearY1 - clearY0);
+            includeRect(
+              ccX - clearHalfX - hotPad,
+              by - Math.max(rowHalfY, hotPad),
+              ccX + clearHalfX + hotPad,
+              by + Math.max(rowHalfY, hotPad),
+            );
 
-            if (intensity > 0.01 && dist <= 3) {
+            const rowBase = r * cols;
+            const cStart = Math.max(0, cc - 3);
+            const cEnd = Math.min(cols - 1, cc + 3);
+
+            for (let c = cStart; c <= cEnd; c++) {
+              const fade = baseFades[rowBase + c];
+              if (fade <= 0) continue;
+
+              const dist = Math.abs(c - cc);
               const near = 1 - dist / 3.6;
-              const push = intensity * near * 5.6;
-              if (dist > 0) {
-                px += c < cc ? -push : push;
-              }
+              const push = dist > 0 ? intensity * near * 5.6 : 0;
+              const px =
+                offsetX + c * step + (dist > 0 ? (c < cc ? -push : push) : 0);
 
-              // Calm base layer ensures seamless fade during heal without threshold pop
-              ctx.globalAlpha = breath * fade;
+              ctx.globalAlpha = CALM_BASE_ALPHA * fade;
               ctx.drawImage(
                 dotCalm.canvas,
                 px - dotCalm.half,
@@ -450,19 +586,10 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
                   dotAdjacent.cssSize,
                 );
               }
-            } else {
-              ctx.globalAlpha = breath * fade;
-              ctx.drawImage(
-                dotCalm.canvas,
-                px - dotCalm.half,
-                by - dotCalm.half,
-                dotCalm.cssSize,
-                dotCalm.cssSize,
-              );
             }
           }
+          ctx.globalAlpha = 1;
         }
-        ctx.globalAlpha = 1;
 
         // White-hot pixel sparks arcing cleanly downward with light gravity
         for (let i = sparks.length - 1; i >= 0; i--) {
@@ -479,16 +606,30 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
 
           const alpha = 1 - sp.life / sp.maxLife;
           const size = sparkSprite.cssSize * sp.scale;
+          const half = size * 0.5;
           ctx.globalAlpha = alpha;
-          ctx.drawImage(
-            sparkSprite.canvas,
-            sp.x - size * 0.5,
-            sp.y - size * 0.5,
-            size,
-            size,
+          ctx.drawImage(sparkSprite.canvas, sp.x - half, sp.y - half, size, size);
+          includeRect(
+            sp.x - half - 2,
+            sp.y - half - 2,
+            sp.x + half + 2,
+            sp.y + half + 2,
           );
         }
         ctx.globalAlpha = 1;
+
+        if (maxX > minX && maxY > minY) {
+          const clampedX = Math.max(0, minX - 2);
+          const clampedY = Math.max(0, minY - 2);
+          prevDirty = {
+            x: clampedX,
+            y: clampedY,
+            w: Math.min(width, maxX + 2) - clampedX,
+            h: Math.min(height, maxY + 2) - clampedY,
+          };
+        } else {
+          prevDirty = null;
+        }
       };
 
       let rafId = 0;
@@ -566,6 +707,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       <canvas
         ref={canvasRef}
         aria-hidden="true"
+        style={{ willChange: 'opacity' }}
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
     );

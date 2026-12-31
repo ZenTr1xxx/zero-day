@@ -496,6 +496,55 @@ textarea {
   }
 }
 
+/* Interactive Capabilities briefing panel & schematic trace draw-in */
+@keyframes zd-cap-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes zd-cap-trace-in {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.zd-cap-panel {
+  animation: zd-cap-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.zd-cap-trace {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: zd-cap-trace-in 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.zd-cap-indicator {
+  box-shadow:
+    0 0 calc(8px * var(--glow)) rgba(236, 255, 242, 0.9),
+    0 0 calc(16px * var(--glow)) rgba(var(--accent-rgb), 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zd-cap-panel,
+  .zd-cap-trace {
+    animation: none;
+    opacity: 1;
+    transform: none;
+    stroke-dashoffset: 0;
+  }
+}
+
 /* Native dark select option contrast (Windows/Linux) */
 select,
 option {

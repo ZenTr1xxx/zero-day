@@ -5,13 +5,13 @@ import {
   type PerimeterFractureHandle,
 } from './canvas/PerimeterFracture';
 import { ProbeField } from './canvas/ProbeField';
+import { CapabilitiesSection } from './components/CapabilitiesSection';
 import { CaseDrawer } from './components/CaseDrawer';
 import { CrtBoot } from './components/CrtBoot';
 import { ScopeForm } from './components/ScopeForm';
 import { TacticalReticle } from './components/TacticalReticle';
 import { TerminalStage } from './components/TerminalStage';
 import {
-  CAPABILITIES,
   CASE_FILES,
   PROTOCOL_STEPS,
   type CaseFile,
@@ -208,7 +208,7 @@ export function App() {
         <section
           id="top"
           onClick={handleHeroClick}
-          className="relative flex flex-col justify-center overflow-hidden lg:min-h-[82dvh] lg:max-h-[860px]"
+          className="relative flex flex-col justify-center overflow-hidden lg:min-h-[min(82dvh,860px)]"
         >
           <div className="relative z-10 mx-auto w-full max-w-[1180px] px-5 pt-16 pb-8 sm:px-8 sm:pt-20 sm:pb-10 lg:py-24">
             <div className="max-w-[540px] space-y-6">
@@ -255,7 +255,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="relative h-[210px] w-full sm:h-[250px] lg:pointer-events-none lg:absolute lg:inset-0 lg:h-full">
+          <div className="relative h-[210px] w-full sm:h-[250px] lg:pointer-events-none lg:absolute lg:inset-y-0 lg:right-0 lg:left-[34%] lg:h-full lg:w-[66%]">
             <PerimeterFracture ref={fractureRef} />
           </div>
         </section>
@@ -272,38 +272,8 @@ export function App() {
           <TerminalStage />
         </section>
 
-        {/* CAPABILITIES SECTION — Asymmetric 4/8 sticky-rail, unboxed hairline rows */}
-        <section
-          id="capabilities"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
-        >
-          <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
-            <div className="lg:col-span-4">
-              <div className="lg:sticky lg:top-28">
-                <h2 className="text-balance text-3xl font-semibold tracking-tight text-[#EBF4EE] sm:text-4xl">
-                  Capabilities
-                </h2>
-              </div>
-            </div>
-
-            <div className="divide-y divide-[#22C55E]/20 border-t border-b border-[#22C55E]/20 lg:col-span-8">
-              {CAPABILITIES.map((cap) => (
-                <article key={cap.id} className="space-y-3 py-8">
-                  <h3 className="text-xl font-semibold tracking-tight text-[#EBF4EE]">
-                    {cap.title}
-                  </h3>
-                  <p className="max-w-[60ch] text-base leading-relaxed text-[#96AD9E]">
-                    {cap.summary}
-                  </p>
-                  <p className="pt-1 text-sm text-[#EBF4EE]/80">
-                    <span className="font-medium text-[#4ADE80]">Deliverable: </span>
-                    {cap.deliverable}
-                  </p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
+        {/* CAPABILITIES SECTION — Interactive 4-vector briefing console with SVG schematics */}
+        <CapabilitiesSection />
 
         {/* CASE FILES SECTION — Declassified Operations Ledger */}
         <section

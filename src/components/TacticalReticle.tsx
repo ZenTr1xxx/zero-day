@@ -46,16 +46,36 @@ function stepSpring(
   return [target + nextE, nextV];
 }
 
-// Matched directly to the showcase demo's tuned 60Hz coefficients
-const POS_SPRING = createSpring60(0.12, 0.75);
-const ANGLE_SPRING = createSpring60(0.24, 0.66);
-const HOVER_SPRING = createSpring60(0.22, 0.7);
+// Position keeps responsive inertia with a subtle controlled overshoot (~6%),
+// while angle and hover lock are critically damped (zero overshoot / zero jitter).
+const POS_SPRING = createSpring60(0.14, 0.60);
+const LOCK_OMEGA = 0.48; // ~110ms crisp monotonic settle at 60Hz
+
+/**
+ * Exact continuous-time critically damped spring (zeta = 1.0).
+ * Monotonically locks to target with zero bounce-back or oscillation.
+ */
+function stepCriticalSpring(
+  x: number,
+  v: number,
+  target: number,
+  dt60: number,
+  omega: number,
+): [number, number] {
+  const e0 = x - target;
+  const c1 = v + omega * e0;
+  const decay = Math.exp(-omega * dt60);
+  return [
+    target + (e0 + c1 * dt60) * decay,
+    (v - omega * c1 * dt60) * decay,
+  ];
+}
 
 /**
  * Tactical Reticle — fine-pointer desktop only, native OS cursor stays visible.
  * Four crisp corner L-brackets translate independently around a constant-size
  * razor-sharp 6x6 center +, driven by dt-normalized spring physics, velocity
- * squeeze, and a one-shot 45deg diamond lock on interactive elements.
+ * squeeze, and a one-shot critically damped 45deg diamond lock on interactive elements.
  */
 export function TacticalReticle() {
   const outerRef = useRef<HTMLDivElement | null>(null);
@@ -132,20 +152,30 @@ export function TacticalReticle() {
       [ry, rvy] = stepSpring(ry, rvy, ty, dt60, POS_SPRING);
 
       const targetAngle = hovered ? 45 : 0;
-      [angle, angleVel] = stepSpring(angle, angleVel, targetAngle, dt60, ANGLE_SPRING);
+      [angle, angleVel] = stepCriticalSpring(
+        angle,
+        angleVel,
+        targetAngle,
+        dt60,
+        LOCK_OMEGA,
+      );
 
       const targetHover = hovered ? 1 : 0;
-      [hoverFactor, hoverVel] = stepSpring(
+      [hoverFactor, hoverVel] = stepCriticalSpring(
         hoverFactor,
         hoverVel,
         targetHover,
         dt60,
-        HOVER_SPRING,
+        LOCK_OMEGA,
       );
 
+      // Smoothly yield velocity squeeze as magnetic hover lock engages so
+      // position settling never pumps the locked brackets up and down.
       const springSpeedPerFrame = Math.hypot(rvx, rvy);
-      const velSqueeze = Math.min(7.5, springSpeedPerFrame * 0.24);
-      const s = Math.max(8.5, 19 - velSqueeze - hoverFactor * 5.5);
+      const freeWeight = Math.max(0, 1 - hoverFactor);
+      const velSqueeze =
+        Math.min(5.5, springSpeedPerFrame * 0.18) * freeWeight * freeWeight;
+      const s = Math.max(10.5, 19 - velSqueeze - hoverFactor * 5.5);
 
       const settled =
         Math.abs(tx - rx) < 0.06 &&
@@ -166,7 +196,7 @@ export function TacticalReticle() {
         angleVel = 0;
         hoverFactor = targetHover;
         hoverVel = 0;
-        const finalS = Math.max(8.5, 19 - hoverFactor * 5.5);
+        const finalS = Math.max(10.5, 19 - hoverFactor * 5.5);
         applyTransforms(rx, ry, angle, finalS);
         return;
       }
@@ -231,7 +261,7 @@ export function TacticalReticle() {
         hoverFactor = isHovering ? 1 : 0;
         hoverVel = 0;
         rotEl.dataset.locked = isHovering ? 'true' : 'false';
-        applyTransforms(rx, ry, angle, Math.max(8.5, 19 - hoverFactor * 5.5));
+        applyTransforms(rx, ry, angle, Math.max(10.5, 19 - hoverFactor * 5.5));
         outer.style.opacity = '1';
       } else {
         setHoverState(isHovering);
@@ -278,7 +308,6 @@ export function TacticalReticle() {
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('scroll', scheduleRecheck, { passive: true, capture: true });
-    document.addEventListener('scroll', scheduleRecheck, { passive: true, capture: true });
     window.addEventListener('wheel', scheduleRecheck, { passive: true });
     window.addEventListener('pointerdown', scheduleRecheck, { passive: true });
     window.addEventListener('pointerup', scheduleRecheck, { passive: true });
@@ -293,7 +322,6 @@ export function TacticalReticle() {
       if (trailingRecheckTimer) window.clearTimeout(trailingRecheckTimer);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('scroll', scheduleRecheck, { capture: true });
-      document.removeEventListener('scroll', scheduleRecheck, { capture: true });
       window.removeEventListener('wheel', scheduleRecheck);
       window.removeEventListener('pointerdown', scheduleRecheck);
       window.removeEventListener('pointerup', scheduleRecheck);
