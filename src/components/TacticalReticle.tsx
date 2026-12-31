@@ -46,36 +46,31 @@ function stepSpring(
   return [target + nextE, nextV];
 }
 
-// Position keeps responsive inertia with a subtle controlled overshoot (~6%),
-// while angle and hover lock are critically damped (zero overshoot / zero jitter).
-const POS_SPRING = createSpring60(0.14, 0.60);
-const LOCK_OMEGA = 0.48; // ~110ms crisp monotonic settle at 60Hz
-
 /**
- * Exact continuous-time critically damped spring (zeta = 1.0).
- * Monotonically locks to target with zero bounce-back or oscillation.
+ * Exact continuous-time underdamped spring specified directly by damping ratio
+ * zeta (0 < zeta < 1) and natural frequency omegaN (rad per 60Hz frame).
  */
-function stepCriticalSpring(
-  x: number,
-  v: number,
-  target: number,
-  dt60: number,
-  omega: number,
-): [number, number] {
-  const e0 = x - target;
-  const c1 = v + omega * e0;
-  const decay = Math.exp(-omega * dt60);
-  return [
-    target + (e0 + c1 * dt60) * decay,
-    (v - omega * c1 * dt60) * decay,
-  ];
+function createZetaSpring(zeta: number, omegaN: number): SpringParams {
+  return {
+    alpha: zeta * omegaN,
+    omegaD: omegaN * Math.sqrt(1 - zeta * zeta),
+    omegaSq: omegaN * omegaN,
+  };
 }
+
+// Position keeps responsive inertia with subtle controlled overshoot (~6%).
+// Angle and hover squeeze perform ONE silky calibration overshoot-and-relax
+// with negligible second rebound (no multi-bounce jitter).
+const POS_SPRING = createSpring60(0.14, 0.60);
+const ANGLE_SPRING = createZetaSpring(0.66, 0.38); // ~2.7 deg single kiss past 45 deg
+const HOVER_IN_SPRING = createZetaSpring(0.52, 0.33); // ~0.8px over-squeeze, relaxes smoothly to 13.5px
+const HOVER_OUT_SPRING = createZetaSpring(0.72, 0.36); // soft crisp release back to 19px
 
 /**
  * Tactical Reticle — fine-pointer desktop only, native OS cursor stays visible.
  * Four crisp corner L-brackets translate independently around a constant-size
  * razor-sharp 6x6 center +, driven by dt-normalized spring physics, velocity
- * squeeze, and a one-shot critically damped 45deg diamond lock on interactive elements.
+ * squeeze, and a one-shot calibrated 45deg diamond lock on interactive elements.
  */
 export function TacticalReticle() {
   const outerRef = useRef<HTMLDivElement | null>(null);
@@ -152,21 +147,22 @@ export function TacticalReticle() {
       [ry, rvy] = stepSpring(ry, rvy, ty, dt60, POS_SPRING);
 
       const targetAngle = hovered ? 45 : 0;
-      [angle, angleVel] = stepCriticalSpring(
+      [angle, angleVel] = stepSpring(
         angle,
         angleVel,
         targetAngle,
         dt60,
-        LOCK_OMEGA,
+        ANGLE_SPRING,
       );
 
       const targetHover = hovered ? 1 : 0;
-      [hoverFactor, hoverVel] = stepCriticalSpring(
+      const hoverSpring = hovered ? HOVER_IN_SPRING : HOVER_OUT_SPRING;
+      [hoverFactor, hoverVel] = stepSpring(
         hoverFactor,
         hoverVel,
         targetHover,
         dt60,
-        LOCK_OMEGA,
+        hoverSpring,
       );
 
       // Smoothly yield velocity squeeze as magnetic hover lock engages so

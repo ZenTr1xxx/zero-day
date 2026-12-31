@@ -40,15 +40,15 @@ export interface TerminalCrt3DProps {
 const CAMERA_FOV = 33;
 const DEG2RAD = Math.PI / 180;
 
-// Bounding fit for the centered Tripo CRT chassis (x: -543..557, y: -688..397) + yaw sweep
+// Perspective-balanced fit between top bezel lip (+435, z=74) and front keyboard lip (-376, z=348)
 const RIG_FIT_WIDTH = 1140;
-const RIG_FIT_HEIGHT = 1100;
-const RIG_TARGET_Y = -135;
-const CAMERA_ELEVATION_OFFSET = 145;
+const RIG_FIT_HEIGHT = 1010;
+const RIG_TARGET_Y = -20;
+const CAMERA_ELEVATION_OFFSET = 160;
 
 /**
  * Computes responsive camera Z distance so the full 3D CRT mainframe + keyboard
- * fits cleanly without horizontal clipping across 768px-1440px+ viewports while
+ * fits cleanly without horizontal or bottom clipping across 768px-1440px+ viewports while
  * preserving crisp 1:1 CSS3D scale on desktop.
  */
 function computeCameraDistance(viewW: number, viewH: number): number {
@@ -57,8 +57,8 @@ function computeCameraDistance(viewW: number, viewH: number): number {
   const tanHalfV = Math.tan(vFovRad / 2);
   const tanHalfH = tanHalfV * aspect;
 
-  const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 210;
-  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 240;
+  const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 215;
+  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 235;
   return Math.max(distForH, distForW, 1480);
 }
 
@@ -155,8 +155,8 @@ export default function TerminalCrt3D({
     rightRimLight.position.set(860, 300, -280);
     glScene.add(rightRimLight);
 
-    const fillLight = new THREE.DirectionalLight(0x9bb0a3, 0.35);
-    fillLight.position.set(340, -160, 720);
+    const fillLight = new THREE.DirectionalLight(0xa3b8ab, 0.48);
+    fillLight.position.set(340, -140, 740);
     glScene.add(fillLight);
 
     // 4. Mount single persistent TerminalSim portal host into CSS3DObject at 1:1 scale
@@ -329,8 +329,8 @@ export default function TerminalCrt3D({
       }
 
       // Reactive emerald inner-bezel bounce light + power LED jewel glow
-      const idleHum = reduced ? 0 : Math.sin(now * 0.0032) * 0.1;
-      rig.bounceLight.intensity = 3.2 + idleHum + pulseEnergy * 2.8;
+      const idleHum = reduced ? 0 : Math.sin(now * 0.0032) * 0.12;
+      rig.bounceLight.intensity = 4.0 + idleHum + pulseEnergy * 2.8;
       for (const ledMat of rig.ledMaterials) {
         ledMat.emissiveIntensity = 2.2 + pulseEnergy * 2.4;
         ledMat.color.setHex(pulseEnergy > 0.35 ? 0xecfff2 : 0x4ade80);

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 /**
  * Generates a lightweight dark-studio softbox IBL environment map using PMREMGenerator.
- * Gives MeshStandardMaterial molded ABS plastic, beveled edges, knurled metal, and
- * sculpted keycaps photorealistic studio specular reflections with zero external HDRI downloads.
+ * Gives satin-matte powder-coated ABS plastic, crisp chamfers, knurled anodized metal,
+ * and sculpted PBT keycaps restrained studio specular highlights with zero HDRI downloads.
  */
 export function createStudioEnvironment(
   renderer: THREE.WebGLRenderer,
@@ -12,7 +12,7 @@ export function createStudioEnvironment(
   pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x060a08);
+  envScene.background = new THREE.Color(0x050907);
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -39,25 +39,25 @@ export function createStudioEnvironment(
     materials.push(mat);
   };
 
-  // Overhead wide softbox diffuser (catches top bezel bevel, monitor shoulder, and keycap scoops)
-  addPanel(14, 9, [-1.5, 10, 2.5], [0, 0, 0], 0xe8f3ec, 2.4);
+  // Overhead wide softbox diffuser (catches top bezel bevel and sculpted keycap rims)
+  addPanel(14, 8.5, [-1.5, 10.5, 3.0], [0, 0, 0], 0xeaf4ed, 2.35);
 
-  // Left hero rim strip light (sculpts the left silhouette edge like studio product photography)
-  addPanel(5.5, 11, [-11, 3.2, 3.0], [0, 0, 0], 0xd9eee1, 2.8);
+  // Left hero rim strip light (draws razor-sharp vertical silhouette edge against void)
+  addPanel(5.0, 11.5, [-11.5, 3.0, 2.8], [0, 0, 0], 0xd8eee0, 2.9);
 
-  // Upper-back left rim kicker (defines rear CRT bulge contour when tilted)
-  addPanel(6, 7, [-8, 5.5, -8], [0, 0, 0], 0xbfe0cb, 1.9);
+  // Upper-back left kicker (separates rear chamfered taper on yaw)
+  addPanel(5.5, 6.5, [-8.5, 5.2, -7.5], [0, 0, 0], 0xbfe0cb, 1.85);
 
   // Right cool-neutral edge fill strip
-  addPanel(4.5, 10, [11, 2.5, 2.2], [0, 0, 0], 0xb8d4c3, 1.65);
+  addPanel(4.5, 10.5, [11.5, 2.8, 2.4], [0, 0, 0], 0xb8d4c3, 1.75);
 
-  // Subtle front-low emerald bounce card (tints specular edges softly with CRT phosphor light)
-  addPanel(5.5, 4.2, [0, 0.8, 7.5], [0, 0, 0], 0x22c55e, 0.85);
+  // Subtle front-low emerald bounce card (soft CRT phosphor edge tint)
+  addPanel(5.5, 4.0, [0, 0.8, 7.5], [0, 0, 0], 0x22c55e, 0.72);
 
-  // Subtle dark floor bounce card so underside of keyboard isn't pitch-void black
-  addPanel(16, 16, [0, -8, 1], [0, 0, 0], 0x1a261f, 0.55);
+  // Restrained low fill card so front wrist lip reads cleanly without pitch-black dropoff
+  addPanel(16, 16, [0, -7.5, 2.5], [0, 0, 0], 0x212e26, 0.65);
 
-  const renderTarget = pmrem.fromScene(envScene, 0.045);
+  const renderTarget = pmrem.fromScene(envScene, 0.04);
 
   for (const g of geometries) g.dispose();
   for (const m of materials) m.dispose();
@@ -68,8 +68,10 @@ export function createStudioEnvironment(
 
 /**
  * Generates a tileable 512x512 tangent-space Normal Map + Roughness Map pair
- * reproducing fine injection-molded matte ABS plastic grain plus ultra-subtle
- * industrial surface smudges and micro-wear.
+ * reproducing fine satin-matte powder-coated industrial ABS pebble texture.
+ *
+ * Roughness values are calibrated to [0.80, 0.96] (mean ~0.88) so multiplying by
+ * material.roughness ~0.94 yields an effective roughness of ~0.75–0.90 — zero plasticine shine.
  */
 export function createPlasticPbrMaps(): {
   normalMap: THREE.CanvasTexture;
@@ -78,7 +80,6 @@ export function createPlasticPbrMaps(): {
   const size = 512;
   const height = new Float32Array(size * size);
 
-  // Fast deterministic hash for fine injection-molded ABS pebble texture
   let seed = 48271;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -89,7 +90,7 @@ export function createPlasticPbrMaps(): {
     height[i] = rand();
   }
 
-  // Soft low-frequency blotchiness for natural satin-matte ABS sheen breakup
+  // Subtle low-frequency sheen breakup (authentic bead-blasted molded ABS finish)
   const coarse = 32;
   const coarseGrid = new Float32Array(coarse * coarse);
   for (let i = 0; i < coarseGrid.length; i++) {
@@ -114,13 +115,13 @@ export function createPlasticPbrMaps(): {
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
 
-  // Add subtle hairline micro-scratches into height field (authentic vintage hardware feel)
-  for (let s = 0; s < 42; s++) {
+  // Very subtle micro-scuffs so flat faces never read sterile CG without looking weathered/dirty
+  for (let s = 0; s < 16; s++) {
     const x0 = rand() * size;
     const y0 = rand() * size;
     const ang = rand() * Math.PI * 2;
-    const len = 18 + rand() * 56;
-    const depth = 0.28 + rand() * 0.22;
+    const len = 14 + rand() * 42;
+    const depth = 0.16 + rand() * 0.14;
     const steps = Math.ceil(len);
     for (let k = 0; k < steps; k++) {
       const px = ((Math.round(x0 + Math.cos(ang) * k) % size) + size) % size;
@@ -130,7 +131,6 @@ export function createPlasticPbrMaps(): {
     }
   }
 
-  // Build tangent-space normal map + roughness map canvases
   const normCanvas = document.createElement('canvas');
   normCanvas.width = size;
   normCanvas.height = size;
@@ -143,7 +143,7 @@ export function createPlasticPbrMaps(): {
   const roughCtx = roughCanvas.getContext('2d')!;
   const roughImg = roughCtx.createImageData(size, size);
 
-  const strength = 0.28;
+  const strength = 0.19;
   for (let y = 0; y < size; y++) {
     const ym = (y - 1 + size) % size;
     const yp = (y + 1) % size;
@@ -167,11 +167,11 @@ export function createPlasticPbrMaps(): {
       normImg.data[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
       normImg.data[idx + 3] = 255;
 
-      // Roughness value in [0.46, 0.70] modulated by subtle satin sheen blotches
+      // Calibrated satin-matte roughness band [0.80, 0.96]
       const blotch = sampleCoarse(x / size, y / size);
       const rVal = Math.min(
-        1,
-        Math.max(0.4, 0.54 + (blotch - 0.5) * 0.2 + (height[y * size + x] - 0.5) * 0.04),
+        0.96,
+        Math.max(0.8, 0.88 + (blotch - 0.5) * 0.12 + (height[y * size + x] - 0.5) * 0.04),
       );
       const rByte = Math.round(rVal * 255);
       roughImg.data[idx] = rByte;
@@ -187,7 +187,7 @@ export function createPlasticPbrMaps(): {
   const normalMap = new THREE.CanvasTexture(normCanvas);
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(16, 16);
+  normalMap.repeat.set(14, 14);
   normalMap.needsUpdate = true;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
