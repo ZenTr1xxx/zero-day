@@ -14,6 +14,7 @@ import type { TerminalStage } from './TerminalSim';
 import {
   CRT_SCREEN_CENTER_Y,
   CRT_SCREEN_HEIGHT,
+  CRT_SCREEN_PITCH_RAD,
   CRT_SCREEN_WIDTH,
   CRT_SCREEN_Z,
   loadCrtTerminalRig,
@@ -39,11 +40,11 @@ export interface TerminalCrt3DProps {
 const CAMERA_FOV = 33;
 const DEG2RAD = Math.PI / 180;
 
-// Bounding fit for the full Blender VT100 monitor + sculpted keyboard + ±13.5deg yaw sweep
-const RIG_FIT_WIDTH = 1090;
-const RIG_FIT_HEIGHT = 890;
-const RIG_TARGET_Y = 26;
-const CAMERA_ELEVATION_OFFSET = 105;
+// Bounding fit for the centered Tripo CRT chassis (x: -543..557, y: -688..397) + yaw sweep
+const RIG_FIT_WIDTH = 1140;
+const RIG_FIT_HEIGHT = 1100;
+const RIG_TARGET_Y = -135;
+const CAMERA_ELEVATION_OFFSET = 145;
 
 /**
  * Computes responsive camera Z distance so the full 3D CRT mainframe + keyboard
@@ -57,8 +58,8 @@ function computeCameraDistance(viewW: number, viewH: number): number {
   const tanHalfH = tanHalfV * aspect;
 
   const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 210;
-  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 220;
-  return Math.max(distForH, distForW, 1360);
+  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 240;
+  return Math.max(distForH, distForW, 1480);
 }
 
 /**
@@ -175,6 +176,7 @@ export default function TerminalCrt3D({
     const cssRootGroup = new THREE.Group();
     const cssScreenObj = new CSS3DObject(screenHostEl);
     cssScreenObj.position.set(0, CRT_SCREEN_CENTER_Y, CRT_SCREEN_Z);
+    cssScreenObj.rotation.x = CRT_SCREEN_PITCH_RAD;
     cssScreenObj.scale.set(1, 1, 1);
     cssRootGroup.add(cssScreenObj);
     cssScene.add(cssRootGroup);
@@ -254,9 +256,10 @@ export default function TerminalCrt3D({
     const glassDome = buildCrtGlassDome(
       CRT_SCREEN_WIDTH - 4,
       CRT_SCREEN_HEIGHT - 4,
-      28,
+      22,
     );
     glassDome.mesh.position.set(0, CRT_SCREEN_CENTER_Y, CRT_SCREEN_Z + 2);
+    glassDome.mesh.rotation.x = CRT_SCREEN_PITCH_RAD;
 
     let isVisible = true;
     let isTabHidden = document.hidden;
