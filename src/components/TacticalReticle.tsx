@@ -59,18 +59,21 @@ function createZetaSpring(zeta: number, omegaN: number): SpringParams {
 }
 
 // Position keeps responsive inertia with subtle controlled overshoot (~6%).
-// Angle and hover squeeze perform ONE silky calibration overshoot-and-relax
-// with negligible second rebound (no multi-bounce jitter).
+// Rotation and hover squeeze share matched silky springs so lock-in performs
+// ONE smooth ~9.5% calibration inhale/exhale past target with negligible rebound.
 const POS_SPRING = createSpring60(0.14, 0.60);
-const ANGLE_SPRING = createZetaSpring(0.66, 0.38); // ~2.7 deg single kiss past 45 deg
-const HOVER_IN_SPRING = createZetaSpring(0.52, 0.33); // ~0.8px over-squeeze, relaxes smoothly to 13.5px
-const HOVER_OUT_SPRING = createZetaSpring(0.72, 0.36); // soft crisp release back to 19px
+const LOCK_IN_SPRING = createZetaSpring(0.60, 0.28);
+const LOCK_OUT_SPRING = createZetaSpring(0.72, 0.30);
+
+const BASE_BRACKET_OFFSET = 19;
+const HOVER_SQUEEZE_PX = 5.5;
+const MIN_BRACKET_OFFSET = 10.5;
 
 /**
  * Tactical Reticle — fine-pointer desktop only, native OS cursor stays visible.
- * Four crisp corner L-brackets translate independently around a constant-size
- * razor-sharp 6x6 center +, driven by dt-normalized spring physics, velocity
- * squeeze, and a one-shot calibrated 45deg diamond lock on interactive elements.
+ * Uses pure CSS DOM corner L-brackets and a 2-bar center + (zero nested
+ * overflow-visible SVGs or path opacity transitions) to prevent Firefox/Zen
+ * WebRender raster stutter during the smooth damped hover-lock overshoot.
  */
 export function TacticalReticle() {
   const outerRef = useRef<HTMLDivElement | null>(null);
@@ -96,7 +99,6 @@ export function TacticalReticle() {
     let active = false;
     let rafId = 0;
     let recheckRaf = 0;
-    let trailingRecheckTimer = 0;
     let lastTime = 0;
 
     // Target cursor state
@@ -139,39 +141,42 @@ export function TacticalReticle() {
       rafId = 0;
       if (document.hidden) return;
 
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      // Cap dt at 33ms so minor frame drops glide through overshoot instead of teleporting past it
+      const dt = Math.min((now - lastTime) / 1000, 0.033);
       lastTime = now;
       const dt60 = Math.max(dt * 60, 0.001);
 
       [rx, rvx] = stepSpring(rx, rvx, tx, dt60, POS_SPRING);
       [ry, rvy] = stepSpring(ry, rvy, ty, dt60, POS_SPRING);
 
+      const lockSpring = hovered ? LOCK_IN_SPRING : LOCK_OUT_SPRING;
       const targetAngle = hovered ? 45 : 0;
       [angle, angleVel] = stepSpring(
         angle,
         angleVel,
         targetAngle,
         dt60,
-        ANGLE_SPRING,
+        lockSpring,
       );
 
       const targetHover = hovered ? 1 : 0;
-      const hoverSpring = hovered ? HOVER_IN_SPRING : HOVER_OUT_SPRING;
       [hoverFactor, hoverVel] = stepSpring(
         hoverFactor,
         hoverVel,
         targetHover,
         dt60,
-        hoverSpring,
+        lockSpring,
       );
 
-      // Smoothly yield velocity squeeze as magnetic hover lock engages so
-      // position settling never pumps the locked brackets up and down.
+      // Smoothstep falloff eliminates derivative kink right as hoverFactor passes 1.0 into overshoot
+      const u = Math.min(1, Math.max(0, hoverFactor));
+      const smoothFree = 1 - u * u * (3 - 2 * u);
       const springSpeedPerFrame = Math.hypot(rvx, rvy);
-      const freeWeight = Math.max(0, 1 - hoverFactor);
-      const velSqueeze =
-        Math.min(5.5, springSpeedPerFrame * 0.18) * freeWeight * freeWeight;
-      const s = Math.max(10.5, 19 - velSqueeze - hoverFactor * 5.5);
+      const velSqueeze = Math.min(5.5, springSpeedPerFrame * 0.18) * smoothFree;
+      const s = Math.max(
+        MIN_BRACKET_OFFSET,
+        BASE_BRACKET_OFFSET - velSqueeze - hoverFactor * HOVER_SQUEEZE_PX,
+      );
 
       const settled =
         Math.abs(tx - rx) < 0.06 &&
@@ -192,7 +197,10 @@ export function TacticalReticle() {
         angleVel = 0;
         hoverFactor = targetHover;
         hoverVel = 0;
-        const finalS = Math.max(10.5, 19 - hoverFactor * 5.5);
+        const finalS = Math.max(
+          MIN_BRACKET_OFFSET,
+          BASE_BRACKET_OFFSET - hoverFactor * HOVER_SQUEEZE_PX,
+        );
         applyTransforms(rx, ry, angle, finalS);
         return;
       }
@@ -219,18 +227,10 @@ export function TacticalReticle() {
       setHoverState(Boolean(el));
     };
 
-    const scheduleRecheck = () => {
-      if (!active || document.hidden) return;
-      if (!recheckRaf) {
-        recheckRaf = requestAnimationFrame(recheckHover);
-      }
-      if (trailingRecheckTimer) {
-        window.clearTimeout(trailingRecheckTimer);
-      }
-      trailingRecheckTimer = window.setTimeout(() => {
-        trailingRecheckTimer = 0;
-        recheckHover();
-      }, 120);
+    // Only hit-test via elementFromPoint during scroll/wheel (avoids synchronous flushes on clicks)
+    const scheduleScrollRecheck = () => {
+      if (!active || document.hidden || recheckRaf) return;
+      recheckRaf = requestAnimationFrame(recheckHover);
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -257,7 +257,15 @@ export function TacticalReticle() {
         hoverFactor = isHovering ? 1 : 0;
         hoverVel = 0;
         rotEl.dataset.locked = isHovering ? 'true' : 'false';
-        applyTransforms(rx, ry, angle, Math.max(10.5, 19 - hoverFactor * 5.5));
+        applyTransforms(
+          rx,
+          ry,
+          angle,
+          Math.max(
+            MIN_BRACKET_OFFSET,
+            BASE_BRACKET_OFFSET - hoverFactor * HOVER_SQUEEZE_PX,
+          ),
+        );
         outer.style.opacity = '1';
       } else {
         setHoverState(isHovering);
@@ -295,19 +303,15 @@ export function TacticalReticle() {
           cancelAnimationFrame(recheckRaf);
           recheckRaf = 0;
         }
-        if (trailingRecheckTimer) {
-          window.clearTimeout(trailingRecheckTimer);
-          trailingRecheckTimer = 0;
-        }
       }
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('scroll', scheduleRecheck, { passive: true, capture: true });
-    window.addEventListener('wheel', scheduleRecheck, { passive: true });
-    window.addEventListener('pointerdown', scheduleRecheck, { passive: true });
-    window.addEventListener('pointerup', scheduleRecheck, { passive: true });
-    window.addEventListener('click', scheduleRecheck, { passive: true });
+    window.addEventListener('scroll', scheduleScrollRecheck, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener('wheel', scheduleScrollRecheck, { passive: true });
     document.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('blur', handlePointerLeave);
     document.addEventListener('visibilitychange', handleVisibility);
@@ -315,18 +319,21 @@ export function TacticalReticle() {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       if (recheckRaf) cancelAnimationFrame(recheckRaf);
-      if (trailingRecheckTimer) window.clearTimeout(trailingRecheckTimer);
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('scroll', scheduleRecheck, { capture: true });
-      window.removeEventListener('wheel', scheduleRecheck);
-      window.removeEventListener('pointerdown', scheduleRecheck);
-      window.removeEventListener('pointerup', scheduleRecheck);
-      window.removeEventListener('click', scheduleRecheck);
+      window.removeEventListener('scroll', scheduleScrollRecheck, {
+        capture: true,
+      });
+      window.removeEventListener('wheel', scheduleScrollRecheck);
       document.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('blur', handlePointerLeave);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  const legGlow =
+    '0 0 calc(6px * var(--glow)) rgba(34, 197, 94, 0.72), 0 0 calc(12px * var(--glow)) rgba(34, 197, 94, 0.35)';
+  const coreClass =
+    'pointer-events-none absolute opacity-0 transition-opacity duration-150 group-data-[locked=true]:opacity-100 bg-[#ECFFF2]';
 
   return (
     <div
@@ -338,199 +345,77 @@ export function TacticalReticle() {
       <div
         ref={rotRef}
         data-locked="false"
-        className="group relative h-0 w-0 text-[#4ADE80] transition-colors duration-150 data-[locked=true]:text-[#ECFFF2]"
-        style={{ willChange: 'transform' }}
+        className="group relative h-0 w-0"
       >
         {/* Top-left viewfinder corner bracket */}
-        <div
-          ref={tlRef}
-          className="absolute top-0 left-0"
-          style={{ willChange: 'transform' }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="-6 -6 18 18"
-            fill="none"
-            className="-mt-[6px] -ml-[6px] block overflow-visible"
-            aria-hidden="true"
-          >
-            <path
-              d="M0 6V0H6"
-              stroke="rgba(34, 197, 94, 0.24)"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="opacity-70 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M0 6V0H6"
-              stroke="rgba(34, 197, 94, 0.45)"
-              strokeWidth="3.6"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-              className="opacity-80 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M0 6V0H6"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-            />
-          </svg>
+        <div ref={tlRef} className="absolute top-0 left-0">
+          <span
+            className="absolute top-0 left-0 h-[1.75px] w-[7px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span
+            className="absolute top-0 left-0 h-[7px] w-[1.75px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span className={`${coreClass} top-0 left-0 h-[1.75px] w-[7px]`} />
+          <span className={`${coreClass} top-0 left-0 h-[7px] w-[1.75px]`} />
         </div>
 
         {/* Top-right viewfinder corner bracket */}
-        <div
-          ref={trRef}
-          className="absolute top-0 left-0"
-          style={{ willChange: 'transform' }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="-12 -6 18 18"
-            fill="none"
-            className="-mt-[6px] -ml-[12px] block overflow-visible"
-            aria-hidden="true"
-          >
-            <path
-              d="M-6 0H0V6"
-              stroke="rgba(34, 197, 94, 0.24)"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="opacity-70 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M-6 0H0V6"
-              stroke="rgba(34, 197, 94, 0.45)"
-              strokeWidth="3.6"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-              className="opacity-80 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M-6 0H0V6"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-            />
-          </svg>
+        <div ref={trRef} className="absolute top-0 left-0">
+          <span
+            className="absolute top-0 left-[-7px] h-[1.75px] w-[7px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span
+            className="absolute top-0 left-[-1.75px] h-[7px] w-[1.75px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span className={`${coreClass} top-0 left-[-7px] h-[1.75px] w-[7px]`} />
+          <span className={`${coreClass} top-0 left-[-1.75px] h-[7px] w-[1.75px]`} />
         </div>
 
         {/* Bottom-right viewfinder corner bracket */}
-        <div
-          ref={brRef}
-          className="absolute top-0 left-0"
-          style={{ willChange: 'transform' }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="-12 -12 18 18"
-            fill="none"
-            className="-mt-[12px] -ml-[12px] block overflow-visible"
-            aria-hidden="true"
-          >
-            <path
-              d="M0 -6V0H-6"
-              stroke="rgba(34, 197, 94, 0.24)"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="opacity-70 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M0 -6V0H-6"
-              stroke="rgba(34, 197, 94, 0.45)"
-              strokeWidth="3.6"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-              className="opacity-80 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M0 -6V0H-6"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-            />
-          </svg>
+        <div ref={brRef} className="absolute top-0 left-0">
+          <span
+            className="absolute top-[-1.75px] left-[-7px] h-[1.75px] w-[7px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span
+            className="absolute top-[-7px] left-[-1.75px] h-[7px] w-[1.75px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span className={`${coreClass} top-[-1.75px] left-[-7px] h-[1.75px] w-[7px]`} />
+          <span className={`${coreClass} top-[-7px] left-[-1.75px] h-[7px] w-[1.75px]`} />
         </div>
 
         {/* Bottom-left viewfinder corner bracket */}
-        <div
-          ref={blRef}
-          className="absolute top-0 left-0"
-          style={{ willChange: 'transform' }}
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="-6 -12 18 18"
-            fill="none"
-            className="-mt-[12px] -ml-[6px] block overflow-visible"
-            aria-hidden="true"
-          >
-            <path
-              d="M6 0H0V-6"
-              stroke="rgba(34, 197, 94, 0.24)"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="opacity-70 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M6 0H0V-6"
-              stroke="rgba(34, 197, 94, 0.45)"
-              strokeWidth="3.6"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-              className="opacity-80 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
-            />
-            <path
-              d="M6 0H0V-6"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
-            />
-          </svg>
+        <div ref={blRef} className="absolute top-0 left-0">
+          <span
+            className="absolute top-[-1.75px] left-0 h-[1.75px] w-[7px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span
+            className="absolute top-[-7px] left-0 h-[7px] w-[1.75px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
+          />
+          <span className={`${coreClass} top-[-1.75px] left-0 h-[1.75px] w-[7px]`} />
+          <span className={`${coreClass} top-[-7px] left-0 h-[7px] w-[1.75px]`} />
         </div>
 
-        {/* Constant-size razor-sharp 6x6 center + (never squished) */}
-        <svg
-          width="18"
-          height="18"
-          viewBox="-9 -9 18 18"
-          fill="none"
-          className="absolute top-0 left-0 -mt-[9px] -ml-[9px] block overflow-visible"
-          aria-hidden="true"
-        >
-          <path
-            d="M-3 0H3M0 -3V3"
-            stroke="rgba(34, 197, 94, 0.26)"
-            strokeWidth="5.8"
-            strokeLinecap="round"
-            className="opacity-75 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
+        {/* Constant-size razor-sharp 7x7 center + (never squished) */}
+        <div className="absolute top-0 left-0">
+          <span
+            className="absolute top-[-0.75px] left-[-3.5px] h-[1.5px] w-[7px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
           />
-          <path
-            d="M-3 0H3M0 -3V3"
-            stroke="rgba(34, 197, 94, 0.48)"
-            strokeWidth="3.2"
-            strokeLinecap="square"
-            className="opacity-85 transition-opacity duration-150 group-data-[locked=true]:opacity-100"
+          <span
+            className="absolute top-[-3.5px] left-[-0.75px] h-[7px] w-[1.5px] bg-[#4ADE80]"
+            style={{ boxShadow: legGlow }}
           />
-          <path
-            d="M-3 0H3M0 -3V3"
-            stroke="currentColor"
-            strokeWidth="1.55"
-            strokeLinecap="square"
-          />
-        </svg>
+          <span className={`${coreClass} top-[-0.75px] left-[-3.5px] h-[1.5px] w-[7px]`} />
+          <span className={`${coreClass} top-[-3.5px] left-[-0.75px] h-[7px] w-[1.5px]`} />
+        </div>
       </div>
     </div>
   );

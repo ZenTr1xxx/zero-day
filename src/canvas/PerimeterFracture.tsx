@@ -30,10 +30,10 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const CRACK_ZIP_SEC = 0.56;
-const CRACK_HOLD_SEC = 0.45;
+const CRACK_ZIP_SEC = 0.42;
+const CRACK_HOLD_SEC = 0.38;
 const CRACK_TOTAL_SEC = CRACK_ZIP_SEC + CRACK_HOLD_SEC;
-const HEAL_TOTAL_SEC = 0.88;
+const HEAL_TOTAL_SEC = 0.62;
 const SPARK_INTERVAL_SEC = 0.024;
 const SPARK_GRAVITY = 215;
 
@@ -162,7 +162,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       let sparks: Spark[] = [];
       let phase: CyclePhase = 'calm';
       let phaseTime = 0;
-      let calmDuration = 1.65;
+      let calmDuration = 0.45;
       let sparkAccum = 0;
       let cycleCount = 0;
       let elapsedSec = 0;
@@ -450,7 +450,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           } else if (phase === 'heal' && phaseTime >= HEAL_TOTAL_SEC) {
             phase = 'calm';
             phaseTime = 0;
-            calmDuration = 1.6 + Math.random() * 0.6;
+            calmDuration = 0.38 + Math.random() * 0.37;
           }
         } else if (phase !== 'calm' && phaseTime >= 0.85) {
           phase = 'calm';

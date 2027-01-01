@@ -7,7 +7,6 @@ import {
 import { ProbeField } from './canvas/ProbeField';
 import { CapabilitiesSection } from './components/CapabilitiesSection';
 import { CaseDrawer } from './components/CaseDrawer';
-import { CrtBoot } from './components/CrtBoot';
 import { ScopeForm } from './components/ScopeForm';
 import { TacticalReticle } from './components/TacticalReticle';
 import { TerminalStage } from './components/TerminalStage';
@@ -37,8 +36,11 @@ export function App() {
   const fractureRef = useRef<PerimeterFractureHandle | null>(null);
   const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const handleBootSettled = useCallback(() => {
-    setBootSettled(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setBootSettled(true);
+    }, 120);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleCloseCase = useCallback(() => {
@@ -109,9 +111,6 @@ export function App() {
 
       {/* Tactical Reticle [ ┼ ] — fine-pointer desktop only, OS cursor remains visible */}
       <TacticalReticle />
-
-      {/* Non-skippable CRT Power-On Sequence (~1.05s) */}
-      <CrtBoot onSettled={handleBootSettled} />
 
       {/* Quiet Single-Line Sticky Header (opaque dark fill, NO backdrop-filter) */}
       <header className="sticky top-0 z-[35] border-b border-[#22C55E]/18 bg-[#050B07]/95">

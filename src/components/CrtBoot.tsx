@@ -1,56 +1,71 @@
-import { useEffect, useRef, useState, type AnimationEvent } from 'react';
+import { useEffect, useRef, type AnimationEvent } from 'react';
 import { prefersReducedMotion } from '../utils/scramble';
 
-interface CrtBootProps {
-  onSettled: () => void;
+export type ShutterState = 'armed' | 'playing' | 'done';
+
+interface CrtScreenShutterProps {
+  shutterState: ShutterState;
+  onOpened: () => void;
 }
 
 /**
- * Non-skippable CRT Power-On sequence (~1.06s, GPU-only transform + opacity).
- * Plays automatically once on load; intentionally has zero click or keyboard skip handlers.
+ * Terminal-scoped CRT Power-On shutter (~1.06s, GPU-only transform + opacity).
+ * Stays dark inside the CRT bezel until the terminal scrolls near the viewport
+ * center, then parts two scan-edge shutters to reveal the blinking start prompt.
  */
-export function CrtBoot({ onSettled }: CrtBootProps) {
-  const [visible, setVisible] = useState(true);
-  const settledRef = useRef(false);
+export function CrtScreenShutter({
+  shutterState,
+  onOpened,
+}: CrtScreenShutterProps) {
+  const firedRef = useRef(false);
+  const onOpenedRef = useRef(onOpened);
+  onOpenedRef.current = onOpened;
 
   useEffect(() => {
+    if (shutterState !== 'playing') return;
+    firedRef.current = false;
+
     const reduced = prefersReducedMotion();
-    const settleDelay = reduced ? 460 : 860;
-    const fallbackUnmountDelay = reduced ? 620 : 1120;
+    const fallbackDelay = reduced ? 600 : 1140;
 
-    const settleTimer = window.setTimeout(() => {
-      if (!settledRef.current) {
-        settledRef.current = true;
-        onSettled();
+    const fallbackTimer = window.setTimeout(() => {
+      if (!firedRef.current) {
+        firedRef.current = true;
+        onOpenedRef.current();
       }
-    }, settleDelay);
-
-    const unmountTimer = window.setTimeout(() => {
-      setVisible(false);
-    }, fallbackUnmountDelay);
+    }, fallbackDelay);
 
     return () => {
-      window.clearTimeout(settleTimer);
-      window.clearTimeout(unmountTimer);
+      window.clearTimeout(fallbackTimer);
     };
-  }, [onSettled]);
+  }, [shutterState]);
 
   const handleStageAnimationEnd = (e: AnimationEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
-    if (!settledRef.current) {
-      settledRef.current = true;
-      onSettled();
+    if (!firedRef.current) {
+      firedRef.current = true;
+      onOpenedRef.current();
     }
-    setVisible(false);
   };
 
-  if (!visible) return null;
+  if (shutterState === 'done') return null;
+
+  if (shutterState === 'armed') {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-[#030805]"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]/35" />
+      </div>
+    );
+  }
 
   return (
     <div
       aria-hidden="true"
       onAnimationEnd={handleStageAnimationEnd}
-      className="crt-boot-stage pointer-events-auto fixed inset-0 z-50 overflow-hidden"
+      className="crt-boot-stage pointer-events-auto absolute inset-0 z-40 overflow-hidden"
     >
       {/* Layer 0: Horizontal scanline phosphor flash masked strictly between parting shutters */}
       <div className="crt-boot-raster pointer-events-none absolute inset-0 z-0" />
@@ -76,8 +91,8 @@ export function CrtBoot({ onSettled }: CrtBootProps) {
       </div>
 
       {/* Layer 2: Parting dark obsidian veil masks */}
-      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-20 h-1/2 bg-[#050B07]" />
-      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 z-20 h-1/2 bg-[#050B07]" />
+      <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-20 h-1/2 bg-[#030805]" />
+      <div className="crt-shutter-bottom pointer-events-none absolute right-0 bottom-0 left-0 z-20 h-1/2 bg-[#030805]" />
 
       {/* Layer 3: Crisp 2px #ECFFF2 parting scan-edges locked 1:1 to each shutter rim */}
       <div className="crt-shutter-top pointer-events-none absolute top-0 right-0 left-0 z-30 h-1/2">

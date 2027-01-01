@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { ShutterState } from './CrtBoot';
 import { TerminalSim, type TerminalStage as SimStage } from './TerminalSim';
 import type { CrtHardwareBridge } from './TerminalCrt3D';
 
@@ -104,8 +105,8 @@ function FlatCrtChassis({
 
 /**
  * Orchestrates the 3D vintage CRT mainframe terminal and its lightweight Flat CRT fallback.
- * Mounts ONE persistent TerminalSim instance via React portal so switching 3D <-> Flat
- * or resizing across 768px never loses operator name, Timing Lock progress, or open reports.
+ * Mounts ONE persistent TerminalSim instance via React portal and fires the one-shot
+ * CrtScreenShutter reveal inside the monitor once scrolled near viewport center.
  */
 export function TerminalStage() {
   const [screenHostEl] = useState<HTMLDivElement>(() => {
@@ -125,10 +126,13 @@ export function TerminalStage() {
     detectWebGLSupport(),
   );
   const [userPrefers3D, setUserPrefers3D] = useState<boolean>(true);
+  const [shutterState, setShutterState] = useState<ShutterState>('armed');
 
-  const stageRef = useRef<SimStage>('auth');
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<SimStage>('start');
   const inputFocusedRef = useRef<boolean>(false);
   const bridgeRef = useRef<CrtHardwareBridge | null>(null);
+  const triggeredRef = useRef<boolean>(false);
 
   useEffect(() => {
     const widthMq = window.matchMedia('(min-width: 768px)');
@@ -143,6 +147,68 @@ export function TerminalStage() {
       widthMq.removeEventListener('change', sync);
       pointerMq.removeEventListener('change', sync);
     };
+  }, []);
+
+  // One-shot CRT shutter ignition when terminal scrolls into roughly the center of viewport
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el || triggeredRef.current) return;
+
+    const triggerOnce = () => {
+      if (triggeredRef.current) return;
+      triggeredRef.current = true;
+      setShutterState('playing');
+      bridgeRef.current?.pulse(0.42);
+      io.disconnect();
+      window.removeEventListener('scroll', checkCenterFallback);
+      window.removeEventListener('resize', checkCenterFallback);
+    };
+
+    const checkCenterFallback = () => {
+      if (triggeredRef.current) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      const center = vh * 0.5;
+      const visibleTop = Math.max(0, rect.top);
+      const visibleBottom = Math.min(vh, rect.bottom);
+      const visibleRatio = Math.max(0, visibleBottom - visibleTop) / rect.height;
+
+      // Handles short viewports (< 640px) and anchor jumps (#terminal)
+      if ((rect.top <= center && rect.bottom >= center) || visibleRatio >= 0.55) {
+        triggerOnce();
+      }
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.35) {
+          triggerOnce();
+        }
+      },
+      {
+        rootMargin: '-22% 0px -22% 0px',
+        threshold: [0.35, 0.55],
+      },
+    );
+    io.observe(el);
+
+    window.addEventListener('scroll', checkCenterFallback, { passive: true });
+    window.addEventListener('resize', checkCenterFallback, { passive: true });
+    checkCenterFallback();
+
+    return () => {
+      io.disconnect();
+      window.removeEventListener('scroll', checkCenterFallback);
+      window.removeEventListener('resize', checkCenterFallback);
+    };
+  }, []);
+
+  const handleShutterOpened = useCallback(() => {
+    setShutterState('done');
+    bridgeRef.current?.pulse(0.68);
   }, []);
 
   const handleStageChange = useCallback((next: SimStage) => {
@@ -169,7 +235,7 @@ export function TerminalStage() {
   const show3D = canUse3D && userPrefers3D;
 
   return (
-    <div className="relative z-[31] space-y-4">
+    <div ref={wrapperRef} className="relative z-[31] space-y-4">
       {show3D ? (
         <Suspense
           fallback={
@@ -196,7 +262,7 @@ export function TerminalStage() {
         <div className="mx-auto flex max-w-[920px] flex-wrap items-center justify-between gap-3 px-1 font-mono text-xs text-[#96AD9E]">
           <span>
             {show3D
-              ? 'Move cursor to tilt 3D terminal · auto-stabilizes while typing or locking timing'
+              ? 'Move cursor to tilt 3D terminal · auto-stabilizes while typing or breaching'
               : 'Flat CRT mode active · zero WebGL overhead'}
           </span>
           <button
@@ -214,6 +280,8 @@ export function TerminalStage() {
       {createPortal(
         <TerminalSim
           embedded
+          shutterState={shutterState}
+          onShutterOpened={handleShutterOpened}
           onStageChange={handleStageChange}
           onInputFocusChange={handleInputFocusChange}
           onActivityPulse={handleActivityPulse}

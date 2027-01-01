@@ -545,6 +545,29 @@ textarea {
   }
 }
 
+/* Blinking CRT block cursor on armed terminal start prompt */
+@keyframes zd-cursor-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.zd-cursor-blink {
+  animation: zd-cursor-blink 1s steps(1, end) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zd-cursor-blink {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 /* Native dark select option contrast (Windows/Linux) */
 select,
 option {
