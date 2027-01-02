@@ -291,15 +291,15 @@ export default function TerminalCrt3D({
       const inputFocused = inputFocusedRef.current;
 
       // Gameplay comfort mode:
-      // - Normal hover: ±13.5 deg yaw, ±5.5 deg pitch
+      // - Normal hover: ±16 deg yaw, ±5.8 deg pitch
       // - Focused input: ±2.5 deg yaw, ±1.5 deg pitch
-      // - Active Buffer Matrix: smoothly centers near 0 deg (±0.8 deg max)
+      // - Active terminal game: smoothly centers near 0 deg (±0.8 deg max)
       let desiredRotY = 0;
       let desiredRotX = 0;
       if (reduced) {
         desiredRotY = 0;
         desiredRotX = 0;
-      } else if (stage === 'matrix') {
+      } else if (stage === 'game') {
         desiredRotY = pointerActive ? targetNormX * 0.8 * DEG2RAD : 0;
         desiredRotX = pointerActive ? targetNormY * 0.5 * DEG2RAD : 0;
       } else if (inputFocused) {

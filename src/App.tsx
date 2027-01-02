@@ -7,14 +7,19 @@ import {
 import { ProbeField } from './canvas/ProbeField';
 import { CapabilitiesSection } from './components/CapabilitiesSection';
 import { CaseDrawer } from './components/CaseDrawer';
+import { DebugMenu } from './components/DebugMenu';
+import { HeroSpawnStage } from './components/HeroSpawnStage';
+import { ProtocolSection } from './components/ProtocolSection';
 import { ScopeForm } from './components/ScopeForm';
 import { TacticalReticle } from './components/TacticalReticle';
 import { TerminalStage } from './components/TerminalStage';
+import { CASE_FILES, type CaseFile } from './data/content';
 import {
-  CASE_FILES,
-  PROTOCOL_STEPS,
-  type CaseFile,
-} from './data/content';
+  applyDebugCssVars,
+  loadDebugSettings,
+  saveDebugSettings,
+  type DebugSettings,
+} from './utils/debugSettings';
 import { ScrambleText } from './utils/scramble';
 
 const NAV_ITEMS = [
@@ -27,19 +32,30 @@ const NAV_ITEMS = [
 
 export function App() {
   const [bootSettled, setBootSettled] = useState(false);
+  const [heroSpawnKey, setHeroSpawnKey] = useState(1);
+  const [protocolReplayKey, setProtocolReplayKey] = useState(0);
+  const [shutterReplayKey, setShutterReplayKey] = useState(0);
   const [activeCase, setActiveCase] = useState<CaseFile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [caseScrambleTicks, setCaseScrambleTicks] = useState<
     Record<string, number>
   >({});
+  const [debugSettings, setDebugSettings] = useState<DebugSettings>(() =>
+    loadDebugSettings(),
+  );
 
   const fractureRef = useRef<PerimeterFractureHandle | null>(null);
   const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
+    applyDebugCssVars(debugSettings);
+    saveDebugSettings(debugSettings);
+  }, [debugSettings]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       setBootSettled(true);
-    }, 120);
+    }, 340);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -55,6 +71,40 @@ export function App() {
   const triggerCaseScramble = (id: string) => {
     setCaseScrambleTicks((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   };
+
+  const handleReplayHeroSpawn = useCallback(() => {
+    if (window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setHeroSpawnKey((k) => k + 1);
+  }, []);
+
+  const handleTriggerHeroFracture = useCallback(() => {
+    if (window.scrollY > 260) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    fractureRef.current?.triggerRandom();
+  }, []);
+
+  const handleReplayProtocolSignal = useCallback(() => {
+    const protoEl = document.getElementById('protocol');
+    if (protoEl) {
+      protoEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    window.setTimeout(() => {
+      setProtocolReplayKey((k) => k + 1);
+    }, 220);
+  }, []);
+
+  const handleReplayTerminalShutter = useCallback(() => {
+    const termEl = document.getElementById('terminal');
+    if (termEl) {
+      termEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    window.setTimeout(() => {
+      setShutterReplayKey((k) => k + 1);
+    }, 220);
+  }, []);
 
   // Manage Esc dismiss and scroll lock for the opaque mobile navigation drawer
   useEffect(() => {
@@ -100,17 +150,19 @@ export function App() {
         Skip to main content
       </a>
 
-      {/* Global Background #6: Autonomous Probe Field (zero cursor reaction) */}
-      <ProbeField />
+      {/* Global Background #6: Autonomous Probe Field (OFF by default, live toggleable via Debug Menu) */}
+      {debugSettings.showProbeField && (
+        <ProbeField opacity={debugSettings.probeFieldOpacity} />
+      )}
 
-      {/* Single static CRT scanline overlay — pointer-events none, zero blur */}
+      {/* Single static CRT scanline overlay — pointer-events none, zero blur, live tunable */}
       <div
         aria-hidden="true"
-        className="zd-scanlines pointer-events-none fixed inset-0 z-30 opacity-45"
+        className="zd-scanlines pointer-events-none fixed inset-0 z-30"
       />
 
       {/* Tactical Reticle [ ┼ ] — fine-pointer desktop only, OS cursor remains visible */}
-      <TacticalReticle />
+      {debugSettings.showReticle && <TacticalReticle />}
 
       {/* Quiet Single-Line Sticky Header (opaque dark fill, NO backdrop-filter) */}
       <header className="sticky top-0 z-[35] border-b border-[#22C55E]/18 bg-[#050B07]/95">
@@ -210,12 +262,16 @@ export function App() {
           className="relative flex flex-col justify-center overflow-hidden lg:min-h-[min(82dvh,860px)]"
         >
           <div className="relative z-10 mx-auto w-full max-w-[1180px] px-5 pt-16 pb-8 sm:px-8 sm:pt-20 sm:pb-10 lg:py-24">
-            <div className="max-w-[540px] space-y-6">
+            <HeroSpawnStage
+              spawnKey={heroSpawnKey}
+              durationMs={debugSettings.heroSpawnDurationMs}
+              glitchIntensity={debugSettings.heroGlitchIntensity}
+            >
               {/* Restrained Scramble Usage #1: Bare mono boot line */}
               <div className="font-mono text-xs tracking-[0.16em] text-[#4ADE80]">
                 <ScrambleText
                   text={bootSettled ? 'SIGNAL LOCKED' : 'CALIBRATING'}
-                  trigger={bootSettled}
+                  trigger={`${bootSettled}-${heroSpawnKey}`}
                   durationMs={580}
                   className="zd-text-glow text-[#ECFFF2]"
                 />
@@ -251,12 +307,17 @@ export function App() {
                   Read case files
                 </a>
               </div>
-            </div>
+            </HeroSpawnStage>
           </div>
 
-          <div className="relative h-[210px] w-full sm:h-[250px] lg:pointer-events-none lg:absolute lg:inset-y-0 lg:right-0 lg:left-[34%] lg:h-full lg:w-[66%]">
-            <PerimeterFracture ref={fractureRef} />
-          </div>
+          {debugSettings.showHeroFracture && (
+            <div
+              style={{ opacity: debugSettings.heroFractureOpacity }}
+              className="relative h-[210px] w-full sm:h-[250px] lg:pointer-events-none lg:absolute lg:inset-y-0 lg:right-0 lg:left-[34%] lg:h-full lg:w-[66%]"
+            >
+              <PerimeterFracture ref={fractureRef} />
+            </div>
+          )}
         </section>
 
         {/* INTERACTIVE TERMINAL SECTION */}
@@ -268,7 +329,7 @@ export function App() {
             Interactive simulation
           </h2>
 
-          <TerminalStage />
+          <TerminalStage shutterReplayKey={shutterReplayKey} />
         </section>
 
         {/* CAPABILITIES SECTION — Interactive 4-vector briefing console with SVG schematics */}
@@ -283,7 +344,8 @@ export function App() {
             Case files
           </h2>
 
-          <div className="divide-y divide-[#22C55E]/20 border-t border-b border-[#22C55E]/20">
+          {/* Unified bleed wrapper ensures top, middle, and bottom borders span the exact same full width */}
+          <div className="-mx-2 w-[calc(100%+1rem)] divide-y divide-[#22C55E]/20 border-t border-b border-[#22C55E]/20 sm:-mx-4 sm:w-[calc(100%+2rem)]">
             {CASE_FILES.map((file) => (
               <button
                 key={file.id}
@@ -292,7 +354,7 @@ export function App() {
                 onClick={() => setActiveCase(file)}
                 onMouseEnter={() => triggerCaseScramble(file.id)}
                 onFocus={() => triggerCaseScramble(file.id)}
-                className="group -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-1 gap-3 px-2 py-6 text-left transition-colors duration-150 hover:bg-[#22C55E]/[0.06] sm:-mx-4 sm:w-[calc(100%+2rem)] sm:px-4 lg:grid-cols-12 lg:items-center lg:gap-4"
+                className="group grid w-full cursor-pointer grid-cols-1 gap-3 px-2 py-6 text-left transition-colors duration-150 hover:bg-[#22C55E]/[0.06] sm:px-4 lg:grid-cols-12 lg:items-center lg:gap-4"
               >
                 <span
                   translate="no"
@@ -342,73 +404,8 @@ export function App() {
           </div>
         </section>
 
-        {/* PROTOCOL SECTION — Open Signal Rail (zero boxes) */}
-        <section
-          id="protocol"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
-        >
-          <h2 className="mb-12 text-balance text-3xl font-semibold tracking-tight text-[#EBF4EE] sm:text-4xl">
-            Protocol
-          </h2>
-
-          <div className="relative">
-            {/* Desktop continuous horizontal hairline axis */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-[3.5px] right-0 left-0 hidden h-px bg-[#22C55E]/35 md:block"
-            />
-            {/* Mobile continuous vertical hairline axis */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-3 bottom-3 left-[3.5px] w-px bg-[#22C55E]/35 md:hidden"
-            />
-
-            <ol className="grid gap-10 md:grid-cols-3 md:gap-10">
-              {PROTOCOL_STEPS.map((step) => (
-                <li
-                  key={step.number}
-                  className="relative pl-8 md:pt-8 md:pl-0"
-                >
-                  {/* Crisp square phosphor node on the continuous signal rail */}
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-[11px] left-0 h-2 w-2 rounded-none bg-[#ECFFF2] md:top-0"
-                    style={{
-                      boxShadow:
-                        '0 0 calc(10px * var(--glow)) rgba(236, 255, 242, 0.9), 0 0 calc(20px * var(--glow)) rgba(34, 197, 94, 0.85)',
-                    }}
-                  />
-
-                  <div className="space-y-3">
-                    <div className="flex items-baseline gap-4">
-                      <span
-                        translate="no"
-                        className="zd-core-glow font-mono text-3xl font-semibold leading-none tabular-nums text-[#ECFFF2] sm:text-4xl"
-                      >
-                        {step.number}
-                      </span>
-                      <span className="font-mono text-xs tabular-nums text-[#4ADE80]">
-                        {step.window}
-                      </span>
-                    </div>
-
-                    <h3 className="text-xl font-semibold tracking-tight text-[#EBF4EE]">
-                      {step.title}
-                    </h3>
-
-                    <p className="max-w-[34ch] text-sm leading-relaxed text-[#96AD9E]">
-                      {step.description}
-                    </p>
-
-                    <p className="pt-1 text-sm text-[#EBF4EE]/80">
-                      {step.artifact}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        {/* PROTOCOL SECTION — Open Signal Rail with scroll-triggered 01 -> 02 -> 03 signal propagation */}
+        <ProtocolSection replayKey={protocolReplayKey} />
 
         {/* SCOPE REQUEST SECTION — Flows seamlessly into footer LidarSkyline with zero border-t seam */}
         <section
@@ -425,7 +422,7 @@ export function App() {
 
       {/* FOOTER: Full-Bleed #4 Lidar Sweep Skyline (zero top border seam) */}
       <footer className="relative z-10">
-        <LidarSkyline />
+        {debugSettings.showFooterLidar && <LidarSkyline />}
 
         <div className="border-t border-[#22C55E]/18 bg-[#050B07]">
           <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-6 font-mono text-xs text-[#96AD9E] sm:flex-row sm:items-center sm:justify-between sm:px-8">
@@ -456,6 +453,16 @@ export function App() {
 
       {/* Sanitized Case Dossier Drawer */}
       <CaseDrawer caseFile={activeCase} onClose={handleCloseCase} />
+
+      {/* Developer Visual Inspection & Tuning Menu (collapsed by default, Shift+D) */}
+      <DebugMenu
+        settings={debugSettings}
+        onChange={setDebugSettings}
+        onReplayHeroSpawn={handleReplayHeroSpawn}
+        onTriggerHeroFracture={handleTriggerHeroFracture}
+        onReplayProtocolSignal={handleReplayProtocolSignal}
+        onReplayTerminalShutter={handleReplayTerminalShutter}
+      />
     </div>
   );
 }

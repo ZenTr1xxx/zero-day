@@ -8,23 +8,19 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { TERMINAL_TARGETS, type TerminalTarget } from '../data/content';
-import {
-  MATRIX_CONFIGS,
-  generateBufferPuzzle,
-  type BufferPuzzle,
-} from '../utils/bufferMatrix';
 import { ScrambleText, prefersReducedMotion } from '../utils/scramble';
-import {
-  BufferMatrixGame,
-  type BufferMatrixResult,
-} from './BufferMatrixGame';
 import { CrtScreenShutter, type ShutterState } from './CrtBoot';
+import { FirewallBreakerGame } from './games/FirewallBreakerGame';
+import { IceSweepGame } from './games/IceSweepGame';
+import { TARGET_GAMES, type TerminalGameResult } from './games/types';
+import { WormRouteGame } from './games/WormRouteGame';
 
-export type TerminalStage = 'start' | 'target' | 'matrix' | 'outcome';
+export type TerminalStage = 'start' | 'target' | 'game' | 'outcome';
 
 export interface TerminalSimProps {
   embedded?: boolean;
   shutterState?: ShutterState;
+  shutterReplayKey?: number;
   onShutterOpened?: () => void;
   onStageChange?: (stage: TerminalStage) => void;
   onInputFocusChange?: (focused: boolean) => void;
@@ -49,18 +45,21 @@ interface LogEntry {
 const STAGE_LABELS: Record<TerminalStage, string> = {
   start: 'CONSOLE ARMED',
   target: 'SELECT TARGET',
-  matrix: 'BUFFER MATRIX',
+  game: 'BREACH MODULE',
   outcome: 'OUTCOME',
 };
 
 /**
  * Interactive Red Team Terminal (zeroday@ops).
- * Flow: scroll CRT shutter -> type "start" (or "print start") / click [ START ]
- *   -> select target [1-3] -> solvable Buffer Matrix hex puzzle -> [ report ] / [ patch ] / [ new target ].
+ * Flow: scroll CRT shutter -> type "start" / click [ START ]
+ *   -> select target [1-3] -> target-specific CRT arcade/puzzle breach module
+ *      ([1] ICE SWEEP Minesweeper, [2] FIREWALL BREAKER Arkanoid, [3] WORM ROUTE Snake)
+ *   -> [ report ] / [ patch ] / [ new target ].
  */
 export function TerminalSim({
   embedded = false,
   shutterState = 'done',
+  shutterReplayKey = 0,
   onShutterOpened,
   onStageChange,
   onInputFocusChange,
@@ -74,13 +73,8 @@ export function TerminalSim({
   const [selectedTarget, setSelectedTarget] = useState<TerminalTarget>(
     TERMINAL_TARGETS[0],
   );
-  const [puzzle, setPuzzle] = useState<BufferPuzzle>(() =>
-    generateBufferPuzzle(TERMINAL_TARGETS[0].id),
-  );
-  const [puzzleSeedKey, setPuzzleSeedKey] = useState(0);
-  const [matrixResult, setMatrixResult] = useState<BufferMatrixResult | null>(
-    null,
-  );
+  const [gameSeedKey, setGameSeedKey] = useState(0);
+  const [gameResult, setGameResult] = useState<TerminalGameResult | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   // Outcome Fork discrete state
@@ -297,13 +291,12 @@ export function TerminalSim({
     setStartInput('');
   };
 
-  const launchMatrixForTarget = useCallback(
+  const launchGameForTarget = useCallback(
     (target: TerminalTarget) => {
       clearAllTimers();
       setSelectedTarget(target);
-      setPuzzle(generateBufferPuzzle(target.id));
-      setPuzzleSeedKey((k) => k + 1);
-      setMatrixResult(null);
+      setGameSeedKey((k) => k + 1);
+      setGameResult(null);
       setShowReport(false);
       setVisibleReportLines(0);
       setRevealedChainCount(0);
@@ -311,16 +304,15 @@ export function TerminalSim({
       setActivePatchStep(-1);
       setSealedControls(0);
       setLogs([]);
-      enterStage('matrix');
+      enterStage('game');
     },
     [clearAllTimers, enterStage],
   );
 
-  const handleResetMatrix = useCallback(() => {
-    setPuzzle(generateBufferPuzzle(selectedTarget.id));
-    setPuzzleSeedKey((k) => k + 1);
+  const handleResetGame = useCallback(() => {
+    setGameSeedKey((k) => k + 1);
     callbacksRef.current.onActivityPulse?.(0.35);
-  }, [selectedTarget.id]);
+  }, []);
 
   const handleBackToTargets = useCallback(() => {
     clearAllTimers();
@@ -334,15 +326,15 @@ export function TerminalSim({
     );
   }, [clearAllTimers, enterStage, scheduleTimer]);
 
-  const handleMatrixComplete = useCallback(
-    (result: BufferMatrixResult) => {
+  const handleGameComplete = useCallback(
+    (result: TerminalGameResult) => {
       clearAllTimers();
-      setMatrixResult(result);
+      setGameResult(result);
 
       const scale =
         result.reason === 'complete' || result.reason === 'auto-skip'
           ? 1
-          : Math.max(0.55, result.matchedCount / Math.max(1, result.totalCount));
+          : Math.max(0.55, result.scoreRatio);
       const initialRisk = Math.round(selectedTarget.initialRisk * scale);
       displayedRiskRef.current = initialRisk;
       setLiveRisk(initialRisk);
@@ -353,17 +345,11 @@ export function TerminalSim({
       setVisibleReportLines(0);
       setStatusFlipCount((c) => c + 1);
 
-      const outcomeSummary =
-        result.reason === 'auto-skip'
-          ? `auto-run engaged -> ${selectedTarget.tokenTarget} brief unlocked`
-          : result.reason === 'complete'
-            ? `matrix solved (${result.matchedCount}/${result.totalCount}) -> ACCESS_PATH_CONFIRMED`
-            : `partial breach (${result.matchedCount}/${result.totalCount}) -> route telemetry recovered`;
       setLogs([
         {
           id: nextLogId.current++,
           tone: result.reason === 'complete' ? 'core' : 'accent',
-          text: outcomeSummary,
+          text: result.outcomeSummary,
         },
       ]);
 
@@ -386,13 +372,7 @@ export function TerminalSim({
         'focus',
       );
     },
-    [
-      clearAllTimers,
-      enterStage,
-      scheduleTimer,
-      selectedTarget.initialRisk,
-      selectedTarget.tokenTarget,
-    ],
+    [clearAllTimers, enterStage, scheduleTimer, selectedTarget.initialRisk],
   );
 
   // Outcome: Animated [ report ] dossier printout toggle
@@ -574,7 +554,7 @@ export function TerminalSim({
       if (e.key === '1' || e.key === '2' || e.key === '3') {
         e.preventDefault();
         const found = TERMINAL_TARGETS.find((t) => t.key === e.key);
-        if (found) launchMatrixForTarget(found);
+        if (found) launchGameForTarget(found);
       }
     } else if (stage === 'outcome' && !isTypingInput) {
       const k = e.key.toLowerCase();
@@ -591,6 +571,7 @@ export function TerminalSim({
     }
   };
 
+  const activeGameMeta = TARGET_GAMES[selectedTarget.id];
   const isPatched = patchPhase === 'patched';
   const isPatching = patchPhase === 'patching';
   const patchStepDisplay = Math.min(
@@ -623,8 +604,9 @@ export function TerminalSim({
           : 'zd-console relative w-full max-w-[980px] overflow-hidden font-mono'
       }
     >
-      {/* Terminal-scoped CRT telescope shutter (plays once when scrolled into center) */}
+      {/* Terminal-scoped CRT telescope shutter (plays once when scrolled into center or replayed) */}
       <CrtScreenShutter
+        key={shutterReplayKey}
         shutterState={shutterState}
         onOpened={() => callbacksRef.current.onShutterOpened?.()}
       />
@@ -641,11 +623,11 @@ export function TerminalSim({
           zeroday@ops:~
         </span>
         <div className="flex items-center gap-3 text-[11px] text-[#96AD9E]">
-          {stage === 'matrix' && (
+          {stage === 'game' && (
             <span className="text-[#EBF4EE]">{selectedTarget.name}</span>
           )}
           <span className="font-semibold tracking-wider text-[#4ADE80]">
-            {STAGE_LABELS[stage]}
+            {stage === 'game' ? activeGameMeta.title : STAGE_LABELS[stage]}
           </span>
         </div>
       </div>
@@ -654,13 +636,13 @@ export function TerminalSim({
       <div
         className={
           embedded
-            ? stage === 'matrix'
-              ? 'min-h-0 flex-1 overflow-y-auto px-5 py-3 text-[12px] sm:overflow-hidden'
+            ? stage === 'game'
+              ? 'min-h-0 flex-1 overflow-y-auto px-5 py-2.5 text-[12px] sm:overflow-hidden'
               : 'zd-crt-screen-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5 text-[13px]'
             : 'space-y-6 px-4 py-5 text-sm sm:p-6'
         }
       >
-        {/* STEP 1: Armed blinking-cursor START prompt (no operator name / guest) */}
+        {/* STEP 1: Armed blinking-cursor START prompt */}
         {stage === 'start' && (
           <div
             onClick={(e) => {
@@ -674,7 +656,7 @@ export function TerminalSim({
                 <span aria-hidden="true" className="text-[#22C55E]">
                   &gt;
                 </span>
-                <span>link established: VT100 // buffer interface online</span>
+                <span>link established: VT100 // 3 breach modules online</span>
               </div>
 
               <div className="space-y-3">
@@ -682,8 +664,9 @@ export function TerminalSim({
                   Breach console ready
                 </h3>
                 <p className="max-w-[46ch] font-sans text-sm leading-relaxed text-[#96AD9E]">
-                  Choose a simulated enterprise perimeter and crack its hex
-                  buffer matrix under live SOC trace timing.
+                  Select an enterprise target to launch its dedicated terminal
+                  breach game — Minesweeper, Arkanoid, or Snake — then inspect
+                  and seal the exposed kill chain.
                 </p>
               </div>
 
@@ -752,7 +735,7 @@ export function TerminalSim({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#22C55E]/18 pt-4">
               <span className="text-[11px] tracking-wider text-[#96AD9E]/80 uppercase">
-                Interactive · keyboard &amp; mouse
+                3 arcade breach modules · keyboard &amp; mouse
               </span>
               <button
                 type="button"
@@ -766,32 +749,32 @@ export function TerminalSim({
           </div>
         )}
 
-        {/* STEP 2: Target Selection (strictly 1 -> 2 -> 3 order matching content.ts) */}
+        {/* STEP 2: Target Selection (each enterprise target maps to a unique proven CRT game) */}
         {stage === 'target' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-sm text-[#EBF4EE]">
-                Select target{' '}
+                Select target &amp; breach game{' '}
                 <span translate="no" className="text-[#4ADE80]">
                   [1-3]
                 </span>
               </p>
               <span className="text-xs text-[#96AD9E]">
-                Press 1, 2, or 3 to load matrix
+                Press 1, 2, or 3 or click a target
               </span>
             </div>
 
             <div className="space-y-3" role="group" aria-label="Simulation targets">
               {TERMINAL_TARGETS.map((target, idx) => {
-                const cfg = MATRIX_CONFIGS[target.id];
+                const game = TARGET_GAMES[target.id];
                 return (
                   <button
                     key={target.id}
                     ref={idx === 0 ? firstTargetBtnRef : undefined}
                     type="button"
                     data-interactive="true"
-                    onClick={() => launchMatrixForTarget(target)}
-                    className="group flex min-h-14 w-full cursor-pointer flex-col justify-between gap-2 border border-[#22C55E]/22 bg-[#050B07]/65 px-4 py-3 text-left transition-colors duration-150 hover:border-[#4ADE80]/70 hover:bg-[#22C55E]/14 sm:flex-row sm:items-center"
+                    onClick={() => launchGameForTarget(target)}
+                    className="group flex min-h-16 w-full cursor-pointer flex-col justify-between gap-2 border border-[#22C55E]/24 bg-[#050B07]/68 px-4 py-3 text-left transition-colors duration-150 hover:border-[#4ADE80]/75 hover:bg-[#22C55E]/14 sm:flex-row sm:items-center"
                   >
                     <div className="flex items-baseline gap-3">
                       <span
@@ -807,12 +790,18 @@ export function TerminalSim({
                           </span>
                           <span
                             translate="no"
-                            className="border border-[#22C55E]/40 bg-[#09140D] px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#4ADE80]"
+                            className="border border-[#4ADE80]/55 bg-[#22C55E]/14 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-[#ECFFF2]"
                           >
-                            {cfg.difficultyLabel}
+                            {game.title}
+                          </span>
+                          <span
+                            translate="no"
+                            className="text-[10px] font-semibold tracking-wider text-[#4ADE80]"
+                          >
+                            {game.genreLabel}
                           </span>
                         </div>
-                        <div className="text-xs text-[#96AD9E]">
+                        <div className="mt-0.5 text-xs text-[#96AD9E]">
                           {target.subtitle}
                         </div>
                       </div>
@@ -820,14 +809,14 @@ export function TerminalSim({
 
                     <div
                       translate="no"
-                      className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-8 text-[11px] tabular-nums text-[#4ADE80]/90 sm:justify-end sm:pl-0"
+                      className="flex flex-col items-start gap-0.5 pl-8 text-[11px] tabular-nums sm:items-end sm:pl-0"
                     >
-                      <span>
-                        {cfg.size}×{cfg.size}
+                      <span className="text-[10px] font-semibold tracking-wider text-[#ECFFF2]">
+                        {game.difficultyLabel}
                       </span>
-                      <span>{cfg.sequenceLengths.length} seq</span>
-                      <span>buf {cfg.bufferSize}</span>
-                      <span className="text-[#ECFFF2]">{cfg.timeLimitSec}s</span>
+                      <span className="text-[#4ADE80]/90">
+                        {game.specSummary}
+                      </span>
                     </div>
                   </button>
                 );
@@ -835,7 +824,7 @@ export function TerminalSim({
             </div>
 
             <div className="flex items-center justify-between border-t border-[#22C55E]/18 pt-3 text-[11px] text-[#96AD9E]">
-              <span>No [Y/n] gate — target selection arms TRACE on first click.</span>
+              <span>Each target runs a distinct classic terminal challenge.</span>
               <button
                 type="button"
                 data-interactive="true"
@@ -848,18 +837,43 @@ export function TerminalSim({
           </div>
         )}
 
-        {/* STEP 3: Solvable Buffer Matrix Mini-Game */}
-        {stage === 'matrix' && (
-          <BufferMatrixGame
-            key={`${selectedTarget.id}-${puzzleSeedKey}`}
-            puzzle={puzzle}
-            targetName={selectedTarget.name}
-            onComplete={handleMatrixComplete}
-            onReset={handleResetMatrix}
-            onBackToTargets={handleBackToTargets}
-            onActivityPulse={callbacksRef.current.onActivityPulse}
-            onKeyPress={callbacksRef.current.onKeyPress}
-          />
+        {/* STEP 3: Target-Specific Proven CRT Breach Game */}
+        {stage === 'game' && (
+          <>
+            {selectedTarget.id === 'bank-core' && (
+              <IceSweepGame
+                key={`ice-sweep-${gameSeedKey}`}
+                targetName={selectedTarget.name}
+                onComplete={handleGameComplete}
+                onReset={handleResetGame}
+                onBackToTargets={handleBackToTargets}
+                onActivityPulse={callbacksRef.current.onActivityPulse}
+                onKeyPress={callbacksRef.current.onKeyPress}
+              />
+            )}
+            {selectedTarget.id === 'ecom-api' && (
+              <FirewallBreakerGame
+                key={`firewall-breaker-${gameSeedKey}`}
+                targetName={selectedTarget.name}
+                onComplete={handleGameComplete}
+                onReset={handleResetGame}
+                onBackToTargets={handleBackToTargets}
+                onActivityPulse={callbacksRef.current.onActivityPulse}
+                onKeyPress={callbacksRef.current.onKeyPress}
+              />
+            )}
+            {selectedTarget.id === 'logistics-vpn' && (
+              <WormRouteGame
+                key={`worm-route-${gameSeedKey}`}
+                targetName={selectedTarget.name}
+                onComplete={handleGameComplete}
+                onReset={handleResetGame}
+                onBackToTargets={handleBackToTargets}
+                onActivityPulse={callbacksRef.current.onActivityPulse}
+                onKeyPress={callbacksRef.current.onKeyPress}
+              />
+            )}
+          </>
         )}
 
         {/* STEP 4: Final Outcome Fork (keeps telemetry log for patch checks) */}
@@ -898,11 +912,9 @@ export function TerminalSim({
                       Target:{' '}
                       <span className="text-[#EBF4EE]">{selectedTarget.name}</span>
                     </span>
-                    {matrixResult && (
+                    {gameResult && (
                       <span className="tabular-nums text-[#4ADE80]">
-                        {matrixResult.reason === 'auto-skip'
-                          ? 'Auto-run'
-                          : `Matched: ${matrixResult.matchedCount}/${matrixResult.totalCount} daemons`}
+                        {gameResult.gameTitle}: {gameResult.badgeSummary}
                       </span>
                     )}
                   </div>
@@ -911,7 +923,7 @@ export function TerminalSim({
                       text={
                         isPatched
                           ? 'HARDENED'
-                          : matrixResult?.reason === 'partial'
+                          : gameResult?.reason === 'partial'
                             ? 'PARTIAL BREACH'
                             : 'SIMULATED BREACH'
                       }

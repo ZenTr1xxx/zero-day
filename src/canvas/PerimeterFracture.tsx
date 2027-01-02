@@ -4,6 +4,7 @@ import { bakeRoundedSquare, type BakedSprite } from './sprites';
 
 export interface PerimeterFractureHandle {
   triggerAt: (clientX: number, clientY: number) => void;
+  triggerRandom: () => void;
 }
 
 interface Spark {
@@ -81,6 +82,9 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
             return;
           }
           igniteRef.current({ x: ox, y: oy });
+        },
+        triggerRandom() {
+          igniteRef.current?.();
         },
       }),
       [],

@@ -108,7 +108,11 @@ function FlatCrtChassis({
  * Mounts ONE persistent TerminalSim instance via React portal and fires the one-shot
  * CrtScreenShutter reveal inside the monitor once scrolled near viewport center.
  */
-export function TerminalStage() {
+export function TerminalStage({
+  shutterReplayKey = 0,
+}: {
+  shutterReplayKey?: number;
+} = {}) {
   const [screenHostEl] = useState<HTMLDivElement>(() => {
     const el = document.createElement('div');
     el.className = 'h-full w-full';
@@ -133,6 +137,13 @@ export function TerminalStage() {
   const inputFocusedRef = useRef<boolean>(false);
   const bridgeRef = useRef<CrtHardwareBridge | null>(null);
   const triggeredRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (shutterReplayKey === 0) return;
+    triggeredRef.current = true;
+    setShutterState('playing');
+    bridgeRef.current?.pulse(0.42);
+  }, [shutterReplayKey]);
 
   useEffect(() => {
     const widthMq = window.matchMedia('(min-width: 768px)');
@@ -281,6 +292,7 @@ export function TerminalStage() {
         <TerminalSim
           embedded
           shutterState={shutterState}
+          shutterReplayKey={shutterReplayKey}
           onShutterOpened={handleShutterOpened}
           onStageChange={handleStageChange}
           onInputFocusChange={handleInputFocusChange}

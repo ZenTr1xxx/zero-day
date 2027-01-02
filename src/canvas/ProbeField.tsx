@@ -16,7 +16,7 @@ interface GridNode {
  * Sparse monospace glyphs subtly displaced and illuminated by 3 invisible drifting focal circles.
  * Strictly NO cursor reaction. DPR capped at 1.5, ResizeObserver measured, paused when hidden.
  */
-export function ProbeField() {
+export function ProbeField({ opacity = 1 }: { opacity?: number }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -256,6 +256,7 @@ export function ProbeField() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
+      style={{ opacity }}
       className="pointer-events-none fixed inset-0 z-0 h-full w-full"
     />
   );
