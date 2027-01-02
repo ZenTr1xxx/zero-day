@@ -69,12 +69,11 @@ export function HeroSpawnStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const startTime = performance.now();
-    // Quantize static updates to ~20fps so it looks genuinely 8-bit stepped
-    const stepMs = 46;
+    // Quantize static updates to ~32fps crisp retro frames for fast ~380ms teleport
+    const stepMs = 30;
     let lastDrawStep = -1;
     let rafId = 0;
 
-    // Deterministic-feel fast PRNG per frame for crisp noise
     let seed = (spawnKey * 2654435761 + 97531) >>> 0;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -83,57 +82,43 @@ export function HeroSpawnStage({
 
     const drawStaticFrame = (progress: number) => {
       ctx.clearRect(0, 0, width, height);
-      if (progress >= 0.96) return;
+      if (progress >= 0.94) return;
 
-      // Envelope peaks early-to-mid spawn and drops cleanly as sprite locks in
       const envelope =
-        progress < 0.16
-          ? progress / 0.16
-          : Math.pow(Math.max(0, 1 - (progress - 0.16) / 0.8), 1.35);
+        progress < 0.14
+          ? progress / 0.14
+          : Math.pow(Math.max(0, 1 - (progress - 0.14) / 0.8), 1.45);
       const strength = envelope * glitchIntensity;
       if (strength <= 0.02) return;
 
-      // Active materialization front sweeps downward from slightly above (-28px offset -> full height)
-      const frontY = progress * height * 1.05;
-      const bandTop = Math.max(0, frontY - height * 0.42);
-      const bandBottom = Math.min(height, frontY + 46);
-      const bandH = Math.max(16, bandBottom - bandTop);
+      // Crisp descending 8-bit materialization beam sweeping straight top -> bottom
+      const frontY = progress * height * 1.06;
+      const bandTop = Math.max(0, frontY - height * 0.28);
+      const bandBottom = Math.min(height, frontY + 26);
+      const bandH = Math.max(14, bandBottom - bandTop);
 
-      // 1. Crisp 8-bit blocky static pixels (quantized to 4px retro grid)
-      const blockCount = Math.round(36 * strength);
+      // 1. Crisp 8-bit quantized phosphor pixel sparkles around the descending front
+      const blockCount = Math.round(28 * strength);
       for (let i = 0; i < blockCount; i++) {
-        const bx = Math.floor((rand() * width) / 4) * 4;
+        const bx = Math.floor((rand() * width * 0.92) / 6) * 6;
         const by = Math.floor((bandTop + rand() * bandH) / 4) * 4;
-        const bw = (1 + Math.floor(rand() * 5)) * 4;
-        const bh = (1 + Math.floor(rand() * 2)) * 3;
-        const colorIdx = Math.floor(rand() * STATIC_COLORS.length);
-        ctx.globalAlpha =
-          colorIdx === 4 ? 0.72 * envelope : (0.28 + rand() * 0.56) * envelope;
+        const bw = (1 + Math.floor(rand() * 3)) * 4;
+        const bh = 3;
+        const colorIdx = Math.floor(rand() * 4);
+        ctx.globalAlpha = (0.35 + rand() * 0.55) * envelope;
         ctx.fillStyle = STATIC_COLORS[colorIdx];
         ctx.fillRect(bx, by, bw, bh);
       }
 
-      // 2. Horizontal CRT interference tear bars (quantized 2px slices)
-      const barCount = Math.max(1, Math.round(5 * strength));
-      for (let i = 0; i < barCount; i++) {
-        const y = Math.floor((bandTop + rand() * bandH) / 2) * 2;
-        const x = Math.floor((rand() * width * 0.45) / 4) * 4;
-        const w = Math.floor((width * (0.22 + rand() * 0.52)) / 4) * 4;
-        const h = rand() > 0.65 ? 3 : 2;
-        ctx.globalAlpha = (0.35 + rand() * 0.5) * envelope;
-        ctx.fillStyle = rand() > 0.52 ? '#ECFFF2' : '#4ADE80';
-        ctx.fillRect(x, y, w, h);
-      }
-
-      // 3. Leading descending 8-bit teleport scan beam at the reveal edge
-      if (progress < 0.76) {
+      // 2. Sharp leading 8-bit warp scan-line sweeping cleanly downward
+      if (progress < 0.84) {
         const scanY = Math.floor(Math.min(height - 4, frontY) / 2) * 2;
-        ctx.globalAlpha = 0.78 * envelope;
+        ctx.globalAlpha = 0.9 * envelope;
         ctx.fillStyle = '#ECFFF2';
         ctx.fillRect(0, scanY, width * 0.88, 2);
-        ctx.globalAlpha = 0.32 * envelope;
-        ctx.fillStyle = '#22C55E';
-        ctx.fillRect(0, scanY - 4, width * 0.82, 4);
+        ctx.globalAlpha = 0.36 * envelope;
+        ctx.fillStyle = '#4ADE80';
+        ctx.fillRect(0, Math.max(0, scanY - 5), width * 0.84, 5);
       }
 
       ctx.globalAlpha = 1;

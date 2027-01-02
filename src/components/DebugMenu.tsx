@@ -477,9 +477,9 @@ export function DebugMenu({
                   <SliderRow
                     label="Spawn duration"
                     value={settings.heroSpawnDurationMs}
-                    min={450}
-                    max={1600}
-                    step={50}
+                    min={200}
+                    max={1200}
+                    step={20}
                     display={`${settings.heroSpawnDurationMs}ms`}
                     onChange={(v) => patch({ heroSpawnDurationMs: v })}
                   />

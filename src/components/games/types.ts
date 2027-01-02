@@ -1,6 +1,6 @@
 import type { TerminalTarget } from '../../data/content';
 
-export type TerminalGameId = 'ice-sweep' | 'firewall-breaker' | 'worm-route';
+export type TerminalGameId = 'pac-breach' | 'firewall-breaker' | 'worm-route';
 
 export interface TerminalGameMeta {
   id: TerminalGameId;
@@ -31,12 +31,12 @@ export interface TerminalGameProps {
 
 export const TARGET_GAMES: Record<TerminalTarget['id'], TerminalGameMeta> = {
   'bank-core': {
-    id: 'ice-sweep',
-    title: 'ICE SWEEP',
-    genreLabel: 'MINESWEEPER',
-    difficultyLabel: 'EXPERT',
-    specSummary: '10×8 grid · 14 mines · logic',
-    shortBrief: 'Deduce & clear all 66 safe vault sectors without detonating armed ICE mines.',
+    id: 'pac-breach',
+    title: 'PAC BREACH',
+    genreLabel: 'PAC-MAN',
+    difficultyLabel: 'HARD',
+    specSummary: '109 packets · 3 sentinels · arcade',
+    shortBrief: 'Drain every data packet in the core maze while evading 3 hunting Sentinels.',
   },
   'ecom-api': {
     id: 'firewall-breaker',

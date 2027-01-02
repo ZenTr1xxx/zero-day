@@ -29,33 +29,33 @@ export interface DebugSettings {
 }
 
 export const DEFAULT_DEBUG_SETTINGS: DebugSettings = {
-  // Background disabled by default per user preference for a cleaner visual field
-  showProbeField: false,
-  probeFieldOpacity: 0.85,
-  showHatch: false,
-  hatchOpacity: 1.0,
+  // User-tuned defaults
+  showProbeField: true,
+  probeFieldOpacity: 1,
+  showHatch: true,
+  hatchOpacity: 1,
   showHeroFracture: true,
-  heroFractureOpacity: 1.0,
+  heroFractureOpacity: 1,
   showFooterLidar: true,
   showReticle: true,
 
-  // CRT scanlines
-  showScanlines: true,
-  scanlinesOpacity: 0.45,
+  // CRT scanlines (page scanlines OFF, subtle button scanlines ON)
+  showScanlines: false,
+  scanlinesOpacity: 0,
   scanlinesGap: 4,
   showButtonScanlines: true,
-  buttonScanlinesOpacity: 1.0,
+  buttonScanlinesOpacity: 0.3,
 
-  // Buttons & glow
-  buttonBrightness: 1.0,
-  buttonGlow: 1.2,
-  globalGlow: 1.2,
-  textGlow: 1.2,
-  borderIntensity: 1.0,
+  // Buttons & phosphor glow
+  buttonBrightness: 1.12,
+  buttonGlow: 1.65,
+  globalGlow: 1.55,
+  textGlow: 1.55,
+  borderIntensity: 1.35,
 
-  // Hero 8-bit spawn
-  heroSpawnDurationMs: 880,
-  heroGlitchIntensity: 1.0,
+  // Hero 8-bit spawn (snappy vertical warp)
+  heroSpawnDurationMs: 380,
+  heroGlitchIntensity: 1,
 };
 
 export interface DebugPreset {
@@ -67,7 +67,7 @@ export interface DebugPreset {
 export const DEBUG_PRESETS: readonly DebugPreset[] = [
   {
     id: 'clean-ops',
-    label: 'Clean Ops',
+    label: 'Default Ops',
     patch: { ...DEFAULT_DEBUG_SETTINGS },
   },
   {
@@ -94,20 +94,20 @@ export const DEBUG_PRESETS: readonly DebugPreset[] = [
       showHatch: true,
       hatchOpacity: 1.0,
       showScanlines: true,
-      scanlinesOpacity: 0.72,
+      scanlinesOpacity: 0.65,
       scanlinesGap: 4,
       showButtonScanlines: true,
-      buttonScanlinesOpacity: 1.5,
-      buttonBrightness: 1.12,
-      buttonGlow: 1.65,
-      globalGlow: 1.55,
-      textGlow: 1.55,
-      borderIntensity: 1.35,
+      buttonScanlinesOpacity: 1.4,
+      buttonBrightness: 1.14,
+      buttonGlow: 1.8,
+      globalGlow: 1.65,
+      textGlow: 1.65,
+      borderIntensity: 1.4,
     },
   },
 ];
 
-const STORAGE_KEY = 'zd-debug-settings-v1';
+const STORAGE_KEY = 'zd-debug-settings-v2';
 
 export function loadDebugSettings(): DebugSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_DEBUG_SETTINGS };

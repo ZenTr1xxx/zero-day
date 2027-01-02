@@ -48,17 +48,23 @@ const CAMERA_ELEVATION_OFFSET = 160;
 
 /**
  * Computes responsive camera Z distance so the full 3D CRT mainframe + keyboard
- * fits cleanly without horizontal or bottom clipping across 768px-1440px+ viewports while
- * preserving crisp 1:1 CSS3D scale on desktop.
+ * fits cleanly without horizontal or bottom clipping across 360px mobile, tablets,
+ * and 1440px+ desktop viewports while keeping CSS3D 1:1 aligned with WebGL.
  */
 function computeCameraDistance(viewW: number, viewH: number): number {
-  const aspect = Math.max(0.5, viewW / Math.max(1, viewH));
+  const aspect = Math.max(0.45, viewW / Math.max(1, viewH));
   const vFovRad = CAMERA_FOV * DEG2RAD;
   const tanHalfV = Math.tan(vFovRad / 2);
   const tanHalfH = tanHalfV * aspect;
 
-  const distForH = RIG_FIT_HEIGHT / (2 * tanHalfV) + 215;
-  const distForW = RIG_FIT_WIDTH / (2 * tanHalfH) + 235;
+  const isCompact = viewW < 640;
+  const fitW = isCompact ? 1050 : RIG_FIT_WIDTH;
+  const fitH = isCompact ? 960 : RIG_FIT_HEIGHT;
+  const padW = isCompact ? 175 : 235;
+  const padH = isCompact ? 175 : 215;
+
+  const distForH = fitH / (2 * tanHalfV) + padH;
+  const distForW = fitW / (2 * tanHalfH) + padW;
   return Math.max(distForH, distForW, 1480);
 }
 
@@ -453,7 +459,7 @@ export default function TerminalCrt3D({
   return (
     <div
       ref={stageContainerRef}
-      className={`relative mx-auto h-[630px] w-full max-w-[1140px] transition-opacity duration-300 sm:h-[680px] lg:h-[760px] ${
+      className={`relative mx-auto h-[410px] w-full max-w-[1140px] transition-opacity duration-300 sm:h-[580px] md:h-[660px] lg:h-[760px] ${
         rigReady ? 'opacity-100' : 'opacity-0'
       }`}
     >

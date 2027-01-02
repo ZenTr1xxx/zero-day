@@ -323,9 +323,9 @@ export function App() {
         {/* INTERACTIVE TERMINAL SECTION */}
         <section
           id="terminal"
-          className="zd-anchor mx-auto max-w-[1180px] px-5 py-16 sm:px-8 sm:py-24"
+          className="zd-anchor mx-auto max-w-[1180px] px-2 py-16 sm:px-8 sm:py-24"
         >
-          <h2 className="mb-8 text-balance text-3xl font-semibold tracking-tight text-[#EBF4EE] sm:text-4xl">
+          <h2 className="mb-8 px-3 text-balance text-3xl font-semibold tracking-tight text-[#EBF4EE] sm:px-0 sm:text-4xl">
             Interactive simulation
           </h2>
 
@@ -420,11 +420,11 @@ export function App() {
         </section>
       </main>
 
-      {/* FOOTER: Full-Bleed #4 Lidar Sweep Skyline (zero top border seam) */}
+      {/* FOOTER: Full-Bleed #4 Lidar Sweep Skyline (skyline baseline acts as the divider) */}
       <footer className="relative z-10">
         {debugSettings.showFooterLidar && <LidarSkyline />}
 
-        <div className="border-t border-[#22C55E]/18 bg-[#050B07]">
+        <div className="bg-[#050B07]">
           <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-6 font-mono text-xs text-[#96AD9E] sm:flex-row sm:items-center sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span translate="no" className="font-semibold text-[#EBF4EE]">

@@ -147,13 +147,13 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
 
       let width = 0;
       let height = 0;
-      // Cap DPR at 1.5 to cut Retina fill-rate by 44% while staying razor-sharp
-      let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Cap DPR at 1.25 to cut backing buffer texture upload size while keeping crisp dots
+      let dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       rebuildSprites(dpr);
 
       // Grid geometry cached on resize (zero per-frame allocations)
       let isDesktop = desktopMq.matches;
-      let step = 14;
+      let step = 16;
       let cols = 0;
       let rows = 0;
       let offsetX = 0;
@@ -166,7 +166,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       let sparks: Spark[] = [];
       let phase: CyclePhase = 'calm';
       let phaseTime = 0;
-      let calmDuration = 0.45;
+      let calmDuration = 0.7;
       let sparkAccum = 0;
       let cycleCount = 0;
       let elapsedSec = 0;
@@ -175,7 +175,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       let lastAppliedOpacity = -1;
 
       const setCanvasOpacity = (alpha: number) => {
-        const quantized = Math.round(alpha * 200) / 200;
+        const quantized = Math.round(alpha * 50) / 50;
         if (quantized !== lastAppliedOpacity) {
           lastAppliedOpacity = quantized;
           canvas.style.opacity = String(quantized);
@@ -233,7 +233,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
 
       const buildGrid = (w: number, h: number) => {
         isDesktop = desktopMq.matches;
-        step = isDesktop ? 14 : 13;
+        step = isDesktop ? 16 : 14;
         cols = Math.max(6, Math.floor(w / step));
         rows = Math.max(6, Math.floor(h / step));
         offsetX = (w - (cols - 1) * step) * 0.5;
@@ -401,7 +401,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
       const resize = (w: number, h: number) => {
         const nextW = Math.max(1, Math.floor(w));
         const nextH = Math.max(1, Math.floor(h));
-        const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const nextDpr = Math.min(window.devicePixelRatio || 1, 1.25);
         if (
           Math.abs(nextW - width) < 2 &&
           Math.abs(nextH - height) < 2 &&
@@ -454,7 +454,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
           } else if (phase === 'heal' && phaseTime >= HEAL_TOTAL_SEC) {
             phase = 'calm';
             phaseTime = 0;
-            calmDuration = 0.38 + Math.random() * 0.37;
+            calmDuration = 0.7 + Math.random() * 0.55;
           }
         } else if (phase !== 'calm' && phaseTime >= 0.85) {
           phase = 'calm';
@@ -471,7 +471,7 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
             setCanvasOpacity(1);
           } else {
             // Subtle GPU-composited breathing wave with zero canvas redraw cost
-            setCanvasOpacity(0.84 + 0.16 * Math.sin(elapsedSec * 1.9));
+            setCanvasOpacity(0.86 + 0.14 * Math.sin(elapsedSec * 1.8));
           }
           return;
         }
@@ -558,15 +558,6 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
               const px =
                 offsetX + c * step + (dist > 0 ? (c < cc ? -push : push) : 0);
 
-              ctx.globalAlpha = CALM_BASE_ALPHA * fade;
-              ctx.drawImage(
-                dotCalm.canvas,
-                px - dotCalm.half,
-                by - dotCalm.half,
-                dotCalm.cssSize,
-                dotCalm.cssSize,
-              );
-
               const visFade = 0.28 + 0.72 * fade;
               if (dist === 0) {
                 const pulse = 1 + 0.1 * intensity;
@@ -581,14 +572,26 @@ export const PerimeterFracture = forwardRef<PerimeterFractureHandle>(
                   drawSize,
                 );
               } else {
-                ctx.globalAlpha = Math.min(0.95, intensity * near * 0.96) * visFade;
-                ctx.drawImage(
-                  dotAdjacent.canvas,
-                  px - dotAdjacent.half,
-                  by - dotAdjacent.half,
-                  dotAdjacent.cssSize,
-                  dotAdjacent.cssSize,
-                );
+                const adjAlpha = Math.min(0.95, intensity * near * 0.96) * visFade;
+                if (adjAlpha > 0.08) {
+                  ctx.globalAlpha = adjAlpha;
+                  ctx.drawImage(
+                    dotAdjacent.canvas,
+                    px - dotAdjacent.half,
+                    by - dotAdjacent.half,
+                    dotAdjacent.cssSize,
+                    dotAdjacent.cssSize,
+                  );
+                } else {
+                  ctx.globalAlpha = CALM_BASE_ALPHA * fade;
+                  ctx.drawImage(
+                    dotCalm.canvas,
+                    px - dotCalm.half,
+                    by - dotCalm.half,
+                    dotCalm.cssSize,
+                    dotCalm.cssSize,
+                  );
+                }
               }
             }
           }

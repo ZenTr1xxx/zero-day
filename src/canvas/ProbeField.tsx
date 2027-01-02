@@ -63,7 +63,8 @@ export function ProbeField({ opacity = 1 }: { opacity?: number }) {
 
     let width = 0;
     let height = 0;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Cap ambient background DPR at 1 to cut full-viewport GPU texture uploads by ~56-75%
+    const dpr = 1;
     let nodes: GridNode[] = [];
     let elapsedSec = reduced ? 2.4 : 0;
     let disposed = false;
@@ -71,7 +72,7 @@ export function ProbeField({ opacity = 1 }: { opacity?: number }) {
     rebuildSprites(dpr);
 
     const buildGrid = (w: number, h: number) => {
-      const spacing = w < 640 ? 64 : 58;
+      const spacing = w < 640 ? 74 : 66;
       const cols = Math.ceil(w / spacing) + 1;
       const rows = Math.ceil(h / spacing) + 1;
       const offsetX = (w - (cols - 1) * spacing) * 0.5;
@@ -81,8 +82,8 @@ export function ProbeField({ opacity = 1 }: { opacity?: number }) {
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const hash = ((c * 73856093) ^ (r * 19349663)) >>> 0;
-          // Sparse feel: keep ~55% of cells populated
-          if (hash % 100 < 45) continue;
+          // Sparse feel: keep ~52% of cells populated
+          if (hash % 100 < 48) continue;
           const glyphIndex = hash % GLYPHS.length;
           list.push({
             x: offsetX + c * spacing,
@@ -98,20 +99,14 @@ export function ProbeField({ opacity = 1 }: { opacity?: number }) {
     const resize = (w: number, h: number) => {
       const nextW = Math.max(1, Math.floor(w));
       const nextH = Math.max(1, Math.floor(h));
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      if (
-        Math.abs(nextW - width) < 2 &&
-        Math.abs(nextH - height) < 2 &&
-        nextDpr === dpr
-      ) {
+      if (Math.abs(nextW - width) < 2 && Math.abs(nextH - height) < 2) {
         return;
       }
       width = nextW;
       height = nextH;
-      dpr = nextDpr;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = width;
+      canvas.height = height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (spriteScale !== dpr) {
         rebuildSprites(dpr);
       }
@@ -189,14 +184,21 @@ export function ProbeField({ opacity = 1 }: { opacity?: number }) {
 
     let rafId = 0;
     let lastTime = performance.now();
+    let frameAccum = 0;
+    // Slow Lissajous ambient field updates cleanly at ~28Hz, halving full-viewport GPU uploads
+    const AMBIENT_STEP_SEC = 1 / 28;
 
     const loop = (now: number) => {
       rafId = 0;
       if (document.hidden) return;
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      const dt = Math.min((now - lastTime) / 1000, 0.08);
       lastTime = now;
       elapsedSec += dt;
-      drawFrame(elapsedSec);
+      frameAccum += dt;
+      if (frameAccum >= AMBIENT_STEP_SEC) {
+        frameAccum = 0;
+        drawFrame(elapsedSec);
+      }
       rafId = requestAnimationFrame(loop);
     };
 

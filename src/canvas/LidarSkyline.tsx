@@ -2,13 +2,6 @@ import { useEffect, useRef } from 'react';
 import { prefersReducedMotion } from '../utils/scramble';
 import { bakeGlowDot, bakeRoundedSquare, type BakedSprite } from './sprites';
 
-interface SkylineDot {
-  x: number;
-  y: number;
-  depth: 0 | 1 | 2;
-  litOffset: number;
-}
-
 interface ExposedNode {
   id: number;
   nx: number;
@@ -49,7 +42,6 @@ const BUILDINGS: ReadonlyArray<{
 ];
 
 // Varied architectural detection points strictly inside building silhouettes.
-// 12 detections on desktop (>= 768px), filtered to a well-spaced 7-node subset on mobile.
 const EXPOSED_BLUEPRINT: ReadonlyArray<{
   x: number;
   hFrac: number;
@@ -71,13 +63,20 @@ const EXPOSED_BLUEPRINT: ReadonlyArray<{
 
 const BEAM_SLOPE = 0.24;
 const PING_DURATION = 2.4;
-const TOP_FADE_PX = 56;
+
+// Stepped trailing beam-illumination bands (blits pre-baked scanned skyline cache)
+const SCAN_BANDS: ReadonlyArray<{ start: number; end: number; alpha: number }> = [
+  { start: 0.66, end: 1.0, alpha: 0.24 },
+  { start: 0.33, end: 0.66, alpha: 0.56 },
+  { start: 0.0, end: 0.33, alpha: 0.92 },
+];
 
 /**
  * Footer — Lidar Sweep Skyline (#4).
- * Full-bleed dot-matrix skyline of banking towers and datacenter blocks with an angled
- * lidar sweep. STRICT beam sync: white-green circular ping markers are invisible before
- * the angled beam touches them (dx > 0) and ignite only at/after contact (dx <= 0).
+ * Ultra-fast offscreen-cached architecture: pre-bakes both the calm skyline and the
+ * illuminated scanned skyline ONCE on resize, eliminating ~3,000 per-frame drawImage calls
+ * and per-frame destination-out readbacks (top fade uses GPU CSS mask-image instead).
+ * STRICT beam sync: circular ping nodes stay invisible until beam contact (dx <= 0).
  */
 export function LidarSkyline() {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +88,12 @@ export function LidarSkyline() {
     if (!container || !canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
+
+    const calmCache = document.createElement('canvas');
+    const calmCtx = calmCache.getContext('2d', { alpha: true });
+    const scanCache = document.createElement('canvas');
+    const scanCtx = scanCache.getContext('2d', { alpha: true });
+    if (!calmCtx || !scanCtx) return;
 
     const reduced = prefersReducedMotion();
 
@@ -102,35 +107,13 @@ export function LidarSkyline() {
 
     const rebuildSprites = (scale: number) => {
       spriteScale = scale;
-      dotFar = bakeRoundedSquare(
-        4,
-        1.1,
-        'rgba(42, 92, 64, 0.34)',
-        undefined,
-        0,
-        scale,
-      );
-      dotMid = bakeRoundedSquare(
-        4.5,
-        1.2,
-        'rgba(62, 138, 92, 0.54)',
-        undefined,
-        0,
-        scale,
-      );
-      dotNear = bakeRoundedSquare(
-        5,
-        1.4,
-        'rgba(34, 197, 94, 0.7)',
-        undefined,
-        0,
-        scale,
-      );
-      // Calmer scanned dot brightness so crisp circular #ECFFF2 ping nodes pop at contact
+      dotFar = bakeRoundedSquare(4, 1.1, 'rgba(42, 92, 64, 0.34)', undefined, 0, scale);
+      dotMid = bakeRoundedSquare(4.5, 1.2, 'rgba(62, 138, 92, 0.54)', undefined, 0, scale);
+      dotNear = bakeRoundedSquare(5, 1.4, 'rgba(34, 197, 94, 0.7)', undefined, 0, scale);
       dotScanned = bakeRoundedSquare(
         5.2,
         1.4,
-        'rgba(166, 240, 190, 0.86)',
+        'rgba(166, 240, 190, 0.88)',
         'rgba(34, 197, 94, 0.44)',
         5.5,
         scale,
@@ -155,17 +138,14 @@ export function LidarSkyline() {
 
     let width = 0;
     let height = 0;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR at 1.25 to cut backing buffer fill-rate by ~61% vs DPR 2 while staying sharp
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.25);
     rebuildSprites(dpr);
 
-    let dots: SkylineDot[] = [];
     let exposed: ExposedNode[] = [];
     let packets: SkyPacket[] = [];
-
-    // Cached gradients and shared trail width allocated once per resize (zero per-frame allocations)
     let trailW = 120;
     let beamGrad: CanvasGradient | null = null;
-    let topFadeGrad: CanvasGradient | null = null;
 
     let sweepX = -80;
     let initialized = false;
@@ -179,7 +159,10 @@ export function LidarSkyline() {
       const baseY = h - 10;
       const maxTowerH = h * 0.76;
 
-      const cellMap = new Map<string, SkylineDot>();
+      const cellMap = new Map<
+        string,
+        { x: number; y: number; depth: 0 | 1 | 2; litOffset: number }
+      >();
 
       for (const b of BUILDINGS) {
         const startCol = Math.floor((b.x0 * w) / step);
@@ -191,8 +174,7 @@ export function LidarSkyline() {
           for (let y = baseY; y >= topY; y -= step) {
             const rowIdx = Math.round((baseY - y) / step);
             const colLocal = c - startCol;
-            const isEdge =
-              c === startCol || c === endCol || y - step < topY;
+            const isEdge = c === startCol || c === endCol || y - step < topY;
             if (!isEdge && b.depth === 2 && rowIdx % 3 === 1 && colLocal % 2 === 1) {
               continue;
             }
@@ -225,12 +207,52 @@ export function LidarSkyline() {
         }
       }
 
-      dots = Array.from(cellMap.values());
+      // Bake BOTH full-skyline layers ONCE into offscreen canvases (zero per-dot loop in rAF!)
+      calmCache.width = canvas.width;
+      calmCache.height = canvas.height;
+      calmCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      calmCtx.clearRect(0, 0, w, h);
 
-      // Shared trail width for both beam wash and dot illumination (zero dark gap)
+      scanCache.width = canvas.width;
+      scanCache.height = canvas.height;
+      scanCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      scanCtx.clearRect(0, 0, w, h);
+
+      // Subtle horizon baseline baked into calmCache (serves as the clean footer separator)
+      calmCtx.strokeStyle = 'rgba(34, 197, 94, 0.24)';
+      calmCtx.lineWidth = 1;
+      calmCtx.beginPath();
+      calmCtx.moveTo(0, h - 4);
+      calmCtx.lineTo(w, h - 4);
+      calmCtx.stroke();
+
+      for (const d of cellMap.values()) {
+        const sprite = d.depth === 2 ? dotNear : d.depth === 1 ? dotMid : dotFar;
+        calmCtx.globalAlpha = 0.8 - d.litOffset;
+        calmCtx.drawImage(
+          sprite.canvas,
+          d.x - sprite.half,
+          d.y - sprite.half,
+          sprite.cssSize,
+          sprite.cssSize,
+        );
+
+        scanCtx.globalAlpha = 0.96;
+        scanCtx.drawImage(
+          dotScanned.canvas,
+          d.x - dotScanned.half,
+          d.y - dotScanned.half,
+          dotScanned.cssSize,
+          dotScanned.cssSize,
+        );
+      }
+      calmCtx.globalAlpha = 1;
+      scanCtx.globalAlpha = 1;
+
+      // Shared trail width for beam wash & clipped scanned-skyline reveal
       trailW = Math.min(136, Math.max(76, w * 0.13));
 
-      // Pre-allocate beam wash gradient in sweep-local coordinates (botX = 0)
+      // Pre-allocate beam wash gradient in sweep-local coordinates
       const midY = h * 0.5;
       const localMidX = -midY * BEAM_SLOPE;
       const normLen = Math.hypot(1, BEAM_SLOPE);
@@ -248,13 +270,6 @@ export function LidarSkyline() {
       bGrad.addColorStop(1, 'rgba(236, 255, 242, 0.38)');
       beamGrad = bGrad;
 
-      // Cached 56px top vertical fade mask
-      const fadeGrad = ctx.createLinearGradient(0, 0, 0, TOP_FADE_PX);
-      fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
-      fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      topFadeGrad = fadeGrad;
-
-      // Pre-allocate horizontal packet gradients in packet-local coordinates
       const makePacket = (
         xFrac: number,
         yFrac: number,
@@ -280,7 +295,6 @@ export function LidarSkyline() {
         passId += 1;
       }
 
-      // Preserve active ping states across real resizes while keeping strict beam sync
       const isDesktopView = w >= 768;
       const prevExposed = new Map(exposed.map((node) => [node.id, node]));
       const nextExposed: ExposedNode[] = [];
@@ -310,7 +324,7 @@ export function LidarSkyline() {
     const resize = (w: number, h: number) => {
       const nextW = Math.max(1, Math.floor(w));
       const nextH = Math.max(1, Math.floor(h));
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.25);
 
       if (
         initialized &&
@@ -342,7 +356,6 @@ export function LidarSkyline() {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Advance angled lidar beam left -> right
       if (!reduced) {
         const sweepSpeed = Math.max(150, width * 0.145);
         sweepX += sweepSpeed * dt;
@@ -353,7 +366,7 @@ export function LidarSkyline() {
         }
       }
 
-      // Draw faint horizontal sky packet pulses (pre-allocated gradients)
+      // 1. Faint horizontal sky packet pulses (3 tiny draw calls)
       if (!reduced) {
         for (let i = 0; i < packets.length; i++) {
           const p = packets[i];
@@ -384,9 +397,10 @@ export function LidarSkyline() {
         ctx.globalAlpha = 1;
       }
 
-      // Draw angled diagonal lidar sweep wash & leading beam line (pre-allocated gradient)
+      const localTopX = -height * BEAM_SLOPE;
+
+      // 2. Angled diagonal lidar sweep wash & leading beam line
       if (!reduced && beamGrad) {
-        const localTopX = -height * BEAM_SLOPE;
         ctx.save();
         ctx.translate(sweepX, 0);
 
@@ -409,56 +423,54 @@ export function LidarSkyline() {
         ctx.restore();
       }
 
-      // Smooth top 56px vertical dissolve so beam wash, beam line, and sky packets have zero hard top seam
-      if (topFadeGrad) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = topFadeGrad;
-        ctx.fillRect(0, 0, width, TOP_FADE_PX);
-        ctx.restore();
-      }
-
-      // Subtle horizon baseline
-      ctx.strokeStyle = 'rgba(34, 197, 94, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, height - 6);
-      ctx.lineTo(width, height - 6);
-      ctx.stroke();
-
-      // Draw tonal rounded-square skyline dots using shared trailW
-      for (let i = 0; i < dots.length; i++) {
-        const d = dots[i];
-        const dx = d.x - beamXAtY(d.y);
-
-        // Trailing illumination ONLY at or behind the beam (dx <= 0), matching beam wash width exactly
-        if (!reduced && dx <= 0 && dx > -trailW) {
-          const boost = 1 + dx / trailW;
-          ctx.globalAlpha = 0.42 + boost * 0.5;
-          ctx.drawImage(
-            dotScanned.canvas,
-            d.x - dotScanned.half,
-            d.y - dotScanned.half,
-            dotScanned.cssSize,
-            dotScanned.cssSize,
-          );
-        } else {
-          const sprite =
-            d.depth === 2 ? dotNear : d.depth === 1 ? dotMid : dotFar;
-          ctx.globalAlpha = 0.8 - d.litOffset;
-          ctx.drawImage(
-            sprite.canvas,
-            d.x - sprite.half,
-            d.y - sprite.half,
-            sprite.cssSize,
-            sprite.cssSize,
-          );
-        }
-      }
+      // 3. Blit ALL ~3,000 base skyline dots in ONE single drawImage() call!
       ctx.globalAlpha = 1;
+      ctx.drawImage(calmCache, 0, 0, width, height);
 
-      // STRICT BEAM-SYNC EXPOSED NODE MARKERS:
-      // 100% invisible while dx = nx - beamXAtY(ny) > 0; ignite ONLY at/after beam contact (dx <= 0).
+      // 4. Blit trailing illuminated skyline behind the beam in 3 narrow clipped bands
+      if (!reduced) {
+        for (let b = 0; b < SCAN_BANDS.length; b++) {
+          const band = SCAN_BANDS[b];
+          const offR = band.start * trailW;
+          const offL = band.end * trailW;
+          const topX = sweepX + localTopX;
+
+          // Skip band if completely outside viewport
+          if (sweepX - offR < 0 || topX - offL > width) continue;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(topX - offL, 0);
+          ctx.lineTo(topX - offR, 0);
+          ctx.lineTo(sweepX - offR, height);
+          ctx.lineTo(sweepX - offL, height);
+          ctx.closePath();
+          ctx.clip();
+
+          // Source sub-rect clipped tightly to this narrow band to minimize GPU fill-rate
+          const minX = Math.max(0, Math.floor((topX - offL - 8) * dpr));
+          const maxX = Math.min(scanCache.width, Math.ceil((sweepX - offR + 8) * dpr));
+          const sw = maxX - minX;
+          if (sw > 0) {
+            ctx.globalAlpha = band.alpha;
+            ctx.drawImage(
+              scanCache,
+              minX,
+              0,
+              sw,
+              scanCache.height,
+              minX / dpr,
+              0,
+              sw / dpr,
+              height,
+            );
+          }
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 5. STRICT BEAM-SYNC EXPOSED NODE MARKERS (only 1-3 active pings drawn per frame)
       if (!reduced) {
         for (let i = 0; i < exposed.length; i++) {
           const node = exposed[i];
@@ -585,6 +597,10 @@ export function LidarSkyline() {
       ref={containerRef}
       aria-hidden="true"
       className="relative h-[220px] w-full overflow-hidden sm:h-[260px]"
+      style={{
+        WebkitMaskImage: 'linear-gradient(to bottom, transparent 0px, #000 56px)',
+        maskImage: 'linear-gradient(to bottom, transparent 0px, #000 56px)',
+      }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>

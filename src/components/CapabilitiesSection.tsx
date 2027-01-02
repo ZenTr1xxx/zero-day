@@ -415,7 +415,7 @@ export function CapabilitiesSection() {
         id={`cap-panel-${active.id}`}
         role="tabpanel"
         aria-labelledby={`cap-tab-${active.id}`}
-        className="grid gap-10 border-b border-[#22C55E]/18 py-10 sm:py-14 lg:grid-cols-12 lg:items-center lg:gap-12"
+        className="grid gap-10 py-10 sm:py-14 lg:grid-cols-12 lg:items-center lg:gap-12"
       >
         <div className="space-y-5 lg:col-span-6">
           <div className="font-mono text-xs tracking-[0.16em] text-[#4ADE80]">

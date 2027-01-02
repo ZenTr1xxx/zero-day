@@ -6,9 +6,9 @@ interface ProtocolSectionProps {
   replayKey: number;
 }
 
-// Choreographed timing offsets (ms) so signal departs 01 -> arrives at 02 -> relays -> arrives at 03
-const NODE_DELAYS_MS = [0, 860, 1740] as const;
-const RAIL_DELAYS_MS = [200, 1080, 1860] as const;
+// Choreographed snappy timing offsets (ms) so 01 -> 02 -> 03 completes cleanly in ~1.0s
+const NODE_DELAYS_MS = [0, 380, 760] as const;
+const RAIL_DELAYS_MS = [60, 440, 810] as const;
 
 /**
  * Protocol Section — Open Signal Rail with scroll-triggered 01 -> 02 -> 03
@@ -22,7 +22,7 @@ export function ProtocolSection({ replayKey }: ProtocolSectionProps) {
   );
   const [animCycle, setAnimCycle] = useState(0);
 
-  // Trigger once when scrolled into view
+  // Trigger once immediately when scrolled into view
   useEffect(() => {
     if (prefersReducedMotion()) {
       setSignalActive(true);
@@ -44,11 +44,11 @@ export function ProtocolSection({ replayKey }: ProtocolSectionProps) {
     const io = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        if (entry && entry.isIntersecting && entry.intersectionRatio >= 0.28) {
+        if (entry && entry.isIntersecting && entry.intersectionRatio >= 0.15) {
           fire();
         }
       },
-      { threshold: [0.28, 0.5] },
+      { threshold: [0.15, 0.35] },
     );
     io.observe(el);
 
@@ -116,7 +116,7 @@ export function ProtocolSection({ replayKey }: ProtocolSectionProps) {
                         className="zd-proto-rail-h-active absolute top-[5px] right-0 left-0 h-[2px] bg-[#4ADE80]/80"
                         style={{
                           animationDelay: railDelay,
-                          animationDuration: isLast ? '420ms' : '660ms',
+                          animationDuration: isLast ? '220ms' : '320ms',
                           boxShadow:
                             '0 0 calc(8px * var(--glow)) rgba(74, 222, 128, 0.7)',
                         }}
@@ -193,7 +193,7 @@ export function ProtocolSection({ replayKey }: ProtocolSectionProps) {
                   {signalActive && isMiddle && (
                     <span
                       className="zd-proto-ring-active pointer-events-none absolute inset-0 border border-[#4ADE80]"
-                      style={{ animationDelay: `${NODE_DELAYS_MS[1] + 140}ms` }}
+                      style={{ animationDelay: `${NODE_DELAYS_MS[1] + 75}ms` }}
                     />
                   )}
                   {/* Square phosphor core */}

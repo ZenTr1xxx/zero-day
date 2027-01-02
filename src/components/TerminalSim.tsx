@@ -11,7 +11,7 @@ import { TERMINAL_TARGETS, type TerminalTarget } from '../data/content';
 import { ScrambleText, prefersReducedMotion } from '../utils/scramble';
 import { CrtScreenShutter, type ShutterState } from './CrtBoot';
 import { FirewallBreakerGame } from './games/FirewallBreakerGame';
-import { IceSweepGame } from './games/IceSweepGame';
+import { PacBreachGame } from './games/PacBreachGame';
 import { TARGET_GAMES, type TerminalGameResult } from './games/types';
 import { WormRouteGame } from './games/WormRouteGame';
 
@@ -52,8 +52,8 @@ const STAGE_LABELS: Record<TerminalStage, string> = {
 /**
  * Interactive Red Team Terminal (zeroday@ops).
  * Flow: scroll CRT shutter -> type "start" / click [ START ]
- *   -> select target [1-3] -> target-specific CRT arcade/puzzle breach module
- *      ([1] ICE SWEEP Minesweeper, [2] FIREWALL BREAKER Arkanoid, [3] WORM ROUTE Snake)
+ *   -> select target [1-3] -> target-specific CRT arcade breach module
+ *      ([1] PAC BREACH Pac-Man, [2] FIREWALL BREAKER Arkanoid, [3] WORM ROUTE Snake)
  *   -> [ report ] / [ patch ] / [ new target ].
  */
 export function TerminalSim({
@@ -665,7 +665,7 @@ export function TerminalSim({
                 </h3>
                 <p className="max-w-[46ch] font-sans text-sm leading-relaxed text-[#96AD9E]">
                   Select an enterprise target to launch its dedicated terminal
-                  breach game — Minesweeper, Arkanoid, or Snake — then inspect
+                  arcade module — Pac-Man, Arkanoid, or Snake — then inspect
                   and seal the exposed kill chain.
                 </p>
               </div>
@@ -841,8 +841,8 @@ export function TerminalSim({
         {stage === 'game' && (
           <>
             {selectedTarget.id === 'bank-core' && (
-              <IceSweepGame
-                key={`ice-sweep-${gameSeedKey}`}
+              <PacBreachGame
+                key={`pac-breach-${gameSeedKey}`}
                 targetName={selectedTarget.name}
                 onComplete={handleGameComplete}
                 onReset={handleResetGame}
